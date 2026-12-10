@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796905310531,
+      "tag": "0000_fuzzy_dagger",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796911238123,
+      "tag": "0001_good_vertigo",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796914087780,
+      "tag": "0002_eager_next_avengers",
+      "breakpoints": true
+    }
+  ]
+}

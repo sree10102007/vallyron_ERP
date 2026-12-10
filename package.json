@@ -1,0 +1,21 @@
+{
+  "name": "vallyron-erp",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "db:generate": "pnpm --filter @vallyron/db db:generate",
+    "db:migrate": "pnpm --filter @vallyron/db db:migrate",
+    "db:seed": "pnpm --filter @vallyron/api seed",
+    "worker": "pnpm --filter @vallyron/api worker"
+  },
+  "devDependencies": {
+    "eslint-config-next": "^15.3.3",
+    "prettier": "^3.5.3",
+    "turbo": "^2.5.3",
+    "typescript": "^5.8.3"
+  }
+}
