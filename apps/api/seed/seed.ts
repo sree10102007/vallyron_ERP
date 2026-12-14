@@ -18,16 +18,31 @@ async function main() {
     adminId = result.user.id;
   }
 
-  const [role] = await db.insert(schema.roles).values({ key: "super_admin", name: "Administrator", description: "Workspace administration", isSystem: true })
-    .onConflictDoUpdate({ target: schema.roles.key, set: { name: "Administrator", isSystem: true } }).returning();
-  const roleId = role?.id ?? (await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.key, "super_admin")))[0]!.id;
+  const roleIds = new Map<string, string>();
+  for (const [key, name, description] of [
+    ["super_admin", "Administrator", "Workspace administration"],
+    ["employee", "Employee", "Shared team workspace access"],
+  ] as const) {
+    const [role] = await db.insert(schema.roles).values({ key, name, description, isSystem: true })
+      .onConflictDoUpdate({ target: schema.roles.key, set: { name, description, isSystem: true } }).returning();
+    roleIds.set(key, role?.id ?? (await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.key, key)))[0]!.id);
+  }
+  const permissionIds = new Map<string, string>();
   for (const module of modules) for (const action of actions) {
     const [permission] = await db.insert(schema.permissions).values({ module, action }).onConflictDoNothing().returning();
-    const permissionId = permission?.id ?? (await db.select({ id: schema.permissions.id }).from(schema.permissions).where(and(eq(schema.permissions.module, module), eq(schema.permissions.action, action))))[0]!.id;
-    await db.insert(schema.rolePermissions).values({ roleId, permissionId }).onConflictDoNothing();
+    permissionIds.set(`${module}:${action}`, permission?.id ?? (await db.select({ id: schema.permissions.id }).from(schema.permissions).where(and(eq(schema.permissions.module, module), eq(schema.permissions.action, action))))[0]!.id);
   }
+  const employeePermissions = [
+    "dashboard:view", "users:view", "users:create", "clients:view", "clients:create", "clients:edit",
+    "employees:view", "projects:view", "projects:create", "projects:edit", "invoices:view",
+    "payments:view", "expenses:view", "reports:view", "attendance:view",
+  ];
+  for (const permissionKey of modules.flatMap((module) => actions.map((action) => `${module}:${action}`)))
+    await db.insert(schema.rolePermissions).values({ roleId: roleIds.get("super_admin")!, permissionId: permissionIds.get(permissionKey)! }).onConflictDoNothing();
+  for (const permissionKey of employeePermissions)
+    await db.insert(schema.rolePermissions).values({ roleId: roleIds.get("employee")!, permissionId: permissionIds.get(permissionKey)! }).onConflictDoNothing();
   await db.delete(schema.userRoles).where(eq(schema.userRoles.userId, adminId));
-  await db.insert(schema.userRoles).values({ userId: adminId, roleId }).onConflictDoNothing();
+  await db.insert(schema.userRoles).values({ userId: adminId, roleId: roleIds.get("super_admin")! }).onConflictDoNothing();
   const [adminEmployee] = await db.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, adminId));
   if (!adminEmployee)
     await db.insert(schema.employees).values({

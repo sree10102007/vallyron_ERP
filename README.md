@@ -44,7 +44,19 @@ The web app runs at [http://localhost:3000](http://localhost:3000); the API runs
 
 ## Documentation and screenshots
 
-The live app is available locally at `http://localhost:3000`. Screenshots will be stored in `docs/screenshots/` and embedded here as the corresponding screens are finalized.
+The live app is available locally at `http://localhost:3000`.
+
+### Marketing workspace
+
+![Vallyron marketing workspace](docs/screenshots/marketing.jpg)
+
+## TODOs
+
+- [ ] Configure production email delivery for employee invitations.
+- [ ] Deploy PostgreSQL, Redis, and private persistent upload storage.
+- [ ] Replace the local development administrator password before exposing the app.
+- [ ] Complete the remaining planned modules: attendance, payroll, vendors and purchasing, inventory, quotations, reports, and notifications.
+- [ ] Capture Home and Projects screenshots for this README.
 
 ## Data notes
 
