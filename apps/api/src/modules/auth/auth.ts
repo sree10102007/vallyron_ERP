@@ -15,11 +15,11 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   advanced: { database: { generateId: "uuid" } },
-  emailAndPassword: { enabled: true, requireEmailVerification: false },
+  emailAndPassword: { enabled: true, requireEmailVerification: false, minPasswordLength: 8 },
   user: {
     additionalFields: {
       status: { type: "string", required: false, defaultValue: "active", input: false },
-      themePreference: { type: "string", required: false, defaultValue: "system" },
+      themePreference: { type: "string", required: false, defaultValue: "dark" },
     },
   },
 });

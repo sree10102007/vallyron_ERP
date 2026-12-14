@@ -5,21 +5,6 @@ function comingSoon(module: string) {
   return { data: { module, status: "coming_soon" as const } };
 }
 
-@Controller("projects")
-class ProjectsStubController {
-  @Get() @RequirePermission("projects", "view") list() {
-    return comingSoon("projects");
-  }
-  @Get(":id") @RequirePermission("projects", "view") get(@Param("id") id: string) {
-    return { ...comingSoon("projects"), id };
-  }
-}
-@Controller("tasks")
-class TasksStubController {
-  @Get() @RequirePermission("projects", "view") list() {
-    return comingSoon("tasks");
-  }
-}
 @Controller("attendance")
 class AttendanceStubController {
   @Get() @RequirePermission("attendance", "view") list() {
@@ -77,8 +62,6 @@ class NotificationsStubController {
 
 @Module({
   controllers: [
-    ProjectsStubController,
-    TasksStubController,
     AttendanceStubController,
     LeaveStubController,
     PayrollStubController,

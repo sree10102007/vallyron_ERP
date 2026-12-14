@@ -1,12 +1,68 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
-import { randomBytes } from "node:crypto";
+import { and, desc, eq, gt, ilike, isNull, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
 import { db, schema } from "@vallyron/db";
 import type { CreateRoleInput, CreateUserInput, Permission } from "@vallyron/shared";
 import { auth } from "../auth/auth.js";
 
 @Injectable()
 export class AccessService {
+  async createInvitation(input: { name: string; email: string }, actorId: string) {
+    const email = input.email.trim().toLowerCase();
+    const [existing] = await db.select({ id: schema.users.id }).from(schema.users).where(ilike(schema.users.email, email)).limit(1);
+    if (existing) throw new BadRequestException("An account already exists for that email");
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await db.insert(schema.invitations).values({ name: input.name.trim(), email, tokenHash, expiresAt, createdBy: actorId });
+    const baseUrl = (process.env.WEB_APP_URL ?? process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
+    return { data: { name: input.name.trim(), email, url: `${baseUrl}/join/${token}`, expiresAt } };
+  }
+
+  async invitation(token: string) {
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const [invite] = await db.select({ name: schema.invitations.name, email: schema.invitations.email, expiresAt: schema.invitations.expiresAt })
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.tokenHash, tokenHash), isNull(schema.invitations.acceptedAt), gt(schema.invitations.expiresAt, new Date())))
+      .limit(1);
+    if (!invite) throw new NotFoundException("This invitation link is invalid or has expired");
+    return { data: invite };
+  }
+
+  async acceptInvitation(token: string, userId: string) {
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const [invite] = await db.select().from(schema.invitations)
+      .where(and(eq(schema.invitations.tokenHash, tokenHash), isNull(schema.invitations.acceptedAt), gt(schema.invitations.expiresAt, new Date())))
+      .limit(1);
+    if (!invite) throw new NotFoundException("This invitation link is invalid or has expired");
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    if (!user || user.email.toLowerCase() !== invite.email.toLowerCase()) throw new BadRequestException("Sign up with the email address this invitation was sent to");
+    const [memberRole] = await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.key, "employee")).limit(1);
+    if (!memberRole) throw new BadRequestException("The team member access role is not configured");
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      const [employee] = await tx.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, userId)).limit(1);
+      if (!employee) {
+        const [firstName, ...last] = invite.name.trim().split(/\s+/);
+        await tx.insert(schema.employees).values({
+          userId,
+          employeeCode: `VLY-${userId.replaceAll("-", "").slice(0, 12).toUpperCase()}`,
+          firstName: firstName || invite.name,
+          lastName: last.join(" "),
+          email: invite.email,
+          status: "active",
+          startDate: now.toISOString().slice(0, 10),
+          createdBy: userId,
+        });
+      }
+      await tx.delete(schema.userRoles).where(eq(schema.userRoles.userId, userId));
+      await tx.insert(schema.userRoles).values({ userId, roleId: memberRole.id });
+      await tx.update(schema.users).set({ status: "active", themePreference: "dark", updatedAt: now }).where(eq(schema.users.id, userId));
+      await tx.update(schema.invitations).set({ acceptedAt: now, updatedAt: now }).where(eq(schema.invitations.id, invite.id));
+    });
+    return { data: { success: true } };
+  }
+
   async updateTheme(id: string, theme: "light" | "dark" | "system") {
     const [user] = await db
       .update(schema.users)

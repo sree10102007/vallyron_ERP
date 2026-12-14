@@ -22,6 +22,34 @@
       "when": 1796914087780,
       "tag": "0002_eager_next_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797263789335,
+      "tag": "0003_work_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797264145215,
+      "tag": "0004_workspace_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797265556318,
+      "tag": "0005_task_creator_reference",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797267810478,
+      "tag": "0006_invitations_and_dark_default",
+      "breakpoints": true
     }
   ]
 }

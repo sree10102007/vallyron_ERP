@@ -21,6 +21,12 @@ import {
   CircleHelp,
   Command as CommandIcon,
   CreditCard,
+  Activity,
+  FolderKanban,
+  House,
+  ListTodo,
+  Megaphone,
+  MessagesSquare,
   FileBarChart,
   FileText,
   LayoutDashboard,
@@ -37,25 +43,33 @@ import {
 } from "lucide-react";
 
 const primary = [
-  { label: "Overview", href: "/dashboard", icon: LayoutDashboard, module: "dashboard" },
-  { label: "Clients", href: "/clients", icon: Building2, module: "clients" },
-  { label: "Employees", href: "/employees", icon: Users, module: "employees" },
+  { label: "Home", href: "/home", icon: House, module: "dashboard", feature: "home" },
+  { label: "My work", href: "/my-work", icon: ListTodo, module: "projects", feature: "my_work" },
+  { label: "Projects", href: "/projects", icon: FolderKanban, module: "projects", feature: "projects" },
+];
+const collaboration = [
+  { label: "Messages & notes", href: "/messages", icon: MessagesSquare, module: "dashboard", feature: "messages" },
+  { label: "Team activity", href: "/activity", icon: Activity, module: "projects", feature: "activity" },
+  { label: "People", href: "/employees", icon: Users, module: "employees", feature: "employees" },
+];
+const business = [
+  { label: "Clients", href: "/clients", icon: Building2, module: "clients", feature: "clients" },
+  { label: "Marketing", href: "/marketing", icon: Megaphone, module: "clients", feature: "marketing" },
 ];
 const finance = [
-  { label: "Invoices", href: "/invoices", icon: FileText, module: "invoices" },
-  { label: "Payments", href: "/payments", icon: CreditCard, module: "payments" },
-  { label: "Expenses", href: "/expenses", icon: Wallet, module: "expenses" },
-  { label: "Profit & loss", href: "/profit-loss", icon: FileBarChart, module: "dashboard" },
+  { label: "Invoices", href: "/invoices", icon: FileText, module: "invoices", feature: "finance" },
+  { label: "Payments", href: "/payments", icon: CreditCard, module: "payments", feature: "finance" },
+  { label: "Expenses", href: "/expenses", icon: Wallet, module: "expenses", feature: "finance" },
+  { label: "Profit & loss", href: "/profit-loss", icon: FileBarChart, module: "dashboard", feature: "finance" },
 ];
 const soon = [
-  { label: "Projects", href: "/projects", icon: BriefcaseBusiness, module: "projects" },
-  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance" },
-  { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll" },
-  { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors" },
-  { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory" },
-  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations" },
-  { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports" },
-  { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications" },
+  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "finance" },
+  { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll", feature: "finance" },
+  { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors", feature: "finance" },
+  { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory", feature: "finance" },
+  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations", feature: "finance" },
+  { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports", feature: "finance" },
+  { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications", feature: "messages" },
 ];
 
 export function AppShell({
@@ -74,9 +88,23 @@ export function AppShell({
   const [palette, setPalette] = useState(false);
   const [notice, setNotice] = useState(false);
   const [search, setSearch] = useState("");
+  const [mounted, setMounted] = useState(false);
+  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
+  const [notifications, setNotifications] = useState<{ id: string; title: string; body: string | null; href: string | null; readAt: string | null }[]>([]);
   useEffect(() => {
-    setTheme(user.theme);
+    void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/features`, { credentials: "include" })
+      .then((response) => response.json())
+      .then((result) => setFeatureFlags(Object.fromEntries((result.data ?? []).map((item: { key: string; available: boolean }) => [item.key, item.available]))));
+    void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/notifications`, { credentials: "include" })
+      .then((response) => response.json())
+      .then((result) => setNotifications(Array.isArray(result.data) ? result.data : Array.isArray(result.data?.data) ? result.data.data : []));
+  }, [path]);
+  useEffect(() => {
+    setTheme(user.theme === "light" ? "light" : "dark");
   }, [user.theme, setTheme]);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -93,11 +121,18 @@ export function AppShell({
   }, []);
   const canViewModule = (module: string) =>
     access.roles.includes("super_admin") || access.permissions.includes(`${module}:view`);
-  const visibleGroups = [primary, finance, soon]
-    .map((group) => group.filter((item) => canViewModule(item.module)))
-    .filter((group) => group.length > 0);
+  const featureEnabled = (key: string) => featureFlags[key] ?? true;
+  const visibleGroups = [
+    { label: "Work", items: primary },
+    { label: "Team", items: collaboration },
+    { label: "Clients", items: business },
+    { label: "Finance", items: finance },
+    { label: "More", items: soon },
+  ]
+    .map((group) => ({ ...group, items: group.items.filter((item) => canViewModule(item.module) && featureEnabled(item.feature)) }))
+    .filter((group) => group.items.length > 0);
   const nav = [
-    ...visibleGroups.flat(),
+    ...visibleGroups.flatMap((group) => group.items),
     ...(canViewModule("settings")
       ? [{ label: "Settings", href: "/settings", icon: Settings, module: "settings" }]
       : []),
@@ -165,17 +200,17 @@ export function AppShell({
             Workspace
           </p>
         )}
-        {visibleGroups.map((group, i) => (
-          <div key={i} className="mb-4">
-            {!collapsed && i > 0 && (
+        {visibleGroups.map((group) => (
+          <div key={group.label} className="mb-4">
+            {!collapsed && (
               <p
                 className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.14em]"
                 style={{ color: "var(--muted)" }}
               >
-                {i === 1 ? "Finance" : "More"}
+                {group.label}
               </p>
             )}
-            {group.map(({ label, href, icon: Icon }) => (
+            {group.items.map(({ label, href, icon: Icon }) => (
               <Link
                 key={href}
                 href={href}
@@ -183,16 +218,16 @@ export function AppShell({
                 onClick={() => setMobileOpen(false)}
                 className="mb-1 flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors"
                 style={{
-                  background: path === href ? "var(--accent-soft)" : "transparent",
-                  color: path === href ? "var(--accent)" : "var(--muted)",
-                  fontWeight: path === href ? 600 : 450,
+                  background: path === href || path.startsWith(`${href}/`) ? "var(--accent-soft)" : "transparent",
+                  color: path === href || path.startsWith(`${href}/`) ? "var(--accent)" : "var(--muted)",
+                  fontWeight: path === href || path.startsWith(`${href}/`) ? 600 : 450,
                 }}
               >
                 <Icon size={16} />
                 {!collapsed && (
                   <>
                     <span className="flex-1">{label}</span>
-                    {i === 2 && (
+                    {group.label === "More" && (
                       <span className="rounded bg-black/[.04] px-1.5 py-0.5 text-[9px] dark:bg-white/[.08]">
                         Soon
                       </span>
@@ -204,16 +239,10 @@ export function AppShell({
           </div>
         ))}
       </nav>
-      {canViewModule("settings") && (
-        <Link
-          href="/settings"
-          className="flex h-10 items-center gap-3 rounded-lg px-3"
-          style={{ color: "var(--muted)" }}
-        >
-          <Settings size={17} />
-          {!collapsed && <span>Settings</span>}
-        </Link>
-      )}
+      <div className="space-y-1">
+        {canViewModule("settings") && <Link href="/settings" className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path === "/settings" ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Settings</span>}</Link>}
+        <Link href="/settings/features" className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path.startsWith("/settings/features") ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Features & preferences</span>}</Link>
+      </div>
       <div className="mt-2 flex items-center gap-2 rounded-xl p-2" style={{ background: "var(--bg)" }}>
         <div
           className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
@@ -282,7 +311,7 @@ export function AppShell({
             <Menu size={19} />
           </button>
           <div className="flex flex-1 items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
-            <span>Workspace</span>
+            <Link href="/home" className="hover:underline">Workspace</Link>
             <span>/</span>
             <span className="font-medium capitalize" style={{ color: "var(--text)" }}>
               {path.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ") || "Overview"}
@@ -310,16 +339,17 @@ export function AppShell({
             className="rounded-lg p-2 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
             title="Toggle theme"
           >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            {!mounted ? <Sun size={17} /> : theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
           </button>
           <div className="relative">
             <button
               onClick={() => setNotice(!notice)}
               className="relative rounded-lg p-2 hover:bg-black/5 dark:hover:bg-white/5"
               title="Notifications"
+              aria-label="Notifications"
             >
               <Bell size={17} />
-              <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-violet-500" />
+              {notifications.some((item) => !item.readAt) && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}
             </button>
             <AnimatePresence>
               {notice && (
@@ -327,12 +357,19 @@ export function AppShell({
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="surface absolute right-0 top-11 z-30 w-72 p-4"
+                  className="surface absolute right-0 top-11 z-30 w-[340px] overflow-hidden"
                 >
-                  <p className="font-semibold">You’re all caught up</p>
-                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                    New updates will show here.
-                  </p>
+                  <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
+                    <p className="text-sm font-semibold">Notifications</p>
+                    {notifications.some((item) => !item.readAt) && <button className="text-xs" style={{ color: "var(--accent)" }} onClick={() => { void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/notifications/read`, { method: "PATCH", credentials: "include" }); setNotifications((items) => items.map((item) => ({ ...item, readAt: new Date().toISOString() }))); }}>Mark all read</button>}
+                  </div>
+                  <div className="max-h-80 overflow-auto">
+                    {notifications.length ? notifications.slice(0, 8).map((item) => <Link key={item.id} href={item.href ?? "/home"} onClick={() => setNotice(false)} className="block border-b px-4 py-3 last:border-0 hover:bg-black/[.025] dark:hover:bg-white/[.035]" style={{ borderColor: "var(--line)" }}>
+                      <p className="text-xs font-medium">{item.title}</p>
+                      {item.body && <p className="mt-1 line-clamp-2 text-xs" style={{ color: "var(--muted)" }}>{item.body}</p>}
+                    </Link>) : <p className="px-4 py-8 text-center text-xs" style={{ color: "var(--muted)" }}>You’re all caught up.</p>}
+                  </div>
+                  <Link href="/home" onClick={() => setNotice(false)} className="block border-t px-4 py-2.5 text-center text-xs" style={{ borderColor: "var(--line)", color: "var(--accent)" }}>Open home</Link>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -341,7 +378,7 @@ export function AppShell({
             className="flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-semibold"
             style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
           >
-            AK
+            {user.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}
           </button>
         </header>
         <main className="flex-1 overflow-auto">
