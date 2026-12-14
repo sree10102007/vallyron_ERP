@@ -62,14 +62,14 @@ const finance = [
   { label: "Expenses", href: "/expenses", icon: Wallet, module: "expenses", feature: "finance" },
   { label: "Profit & loss", href: "/profit-loss", icon: FileBarChart, module: "dashboard", feature: "finance" },
 ];
-const soon = [
-  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "finance" },
-  { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll", feature: "finance" },
-  { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors", feature: "finance" },
-  { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory", feature: "finance" },
-  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations", feature: "finance" },
-  { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports", feature: "finance" },
-  { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications", feature: "messages" },
+const more = [
+  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "attendance" },
+  { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll", feature: "payroll" },
+  { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors", feature: "purchasing" },
+  { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory", feature: "inventory" },
+  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations", feature: "quotations" },
+  { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports", feature: "reports" },
+  { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications", feature: "notifications" },
 ];
 
 export function AppShell({
@@ -127,7 +127,7 @@ export function AppShell({
     { label: "Team", items: collaboration },
     { label: "Clients", items: business },
     { label: "Finance", items: finance },
-    { label: "More", items: soon },
+    { label: "More", items: more },
   ]
     .map((group) => ({ ...group, items: group.items.filter((item) => canViewModule(item.module) && featureEnabled(item.feature)) }))
     .filter((group) => group.items.length > 0);
@@ -225,14 +225,7 @@ export function AppShell({
               >
                 <Icon size={16} />
                 {!collapsed && (
-                  <>
-                    <span className="flex-1">{label}</span>
-                    {group.label === "More" && (
-                      <span className="rounded bg-black/[.04] px-1.5 py-0.5 text-[9px] dark:bg-white/[.08]">
-                        Soon
-                      </span>
-                    )}
-                  </>
+                  <span className="flex-1">{label}</span>
                 )}
               </Link>
             ))}

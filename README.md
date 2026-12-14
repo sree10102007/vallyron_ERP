@@ -52,11 +52,28 @@ The live app is available locally at `http://localhost:3000`.
 
 ## TODOs
 
-- [ ] Configure production email delivery for employee invitations.
-- [ ] Deploy PostgreSQL, Redis, and private persistent upload storage.
-- [ ] Replace the local development administrator password before exposing the app.
-- [ ] Complete the remaining planned modules: attendance, payroll, vendors and purchasing, inventory, quotations, reports, and notifications.
-- [ ] Capture Home and Projects screenshots for this README.
+These are follow-up production and workflow tasks. The listed modules already have a usable first pass; the remaining work below records what a future developer should implement and verify.
+
+### Product workflows
+
+- [ ] Attendance: add company timezone and holiday settings, editable attendance corrections with audit history, and clear late/remote/half-day statuses.
+- [ ] Leave: let workspace admins configure leave types and allowances; prevent overlapping requests; show allowance balances; notify the requester when a request is approved or declined.
+- [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
+- [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.
+- [ ] Inventory: add stock movement history, locations, low-stock thresholds, adjustments with reasons and reconciliation reports.
+- [ ] Quotations: add editable line items, discounts and taxes; generate a branded PDF; support send, accept, decline, expiry reminders and conversion to an invoice.
+- [ ] Reports: add date range and team filters, CSV/PDF export, saved reports and access checks for sensitive payroll data.
+- [ ] Notifications: create notifications from assignments, mentions, due dates, leave decisions and project discussions; add per-user preferences and links to the originating records.
+- [ ] Add pagination and search to attendance, leave, payroll, vendors, purchase orders, inventory, quotations and notifications as datasets grow.
+- [ ] Capture Home and Projects screenshots and embed them alongside the Marketing screenshot.
+
+### Production readiness
+
+- [ ] Configure production email delivery and verify employee invitation links end to end.
+- [ ] Deploy PostgreSQL, Redis and private persistent upload storage; test backups and restore.
+- [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
+- [ ] Add automated API and browser tests for authorization, CRUD workflows, validation, empty states and failure recovery.
+- [ ] Review employee, salary, client and finance data access policies before onboarding a real team.
 
 ## Data notes
 

@@ -32,14 +32,9 @@ async function main() {
     const [permission] = await db.insert(schema.permissions).values({ module, action }).onConflictDoNothing().returning();
     permissionIds.set(`${module}:${action}`, permission?.id ?? (await db.select({ id: schema.permissions.id }).from(schema.permissions).where(and(eq(schema.permissions.module, module), eq(schema.permissions.action, action))))[0]!.id);
   }
-  const employeePermissions = [
-    "dashboard:view", "users:view", "users:create", "clients:view", "clients:create", "clients:edit",
-    "employees:view", "projects:view", "projects:create", "projects:edit", "invoices:view",
-    "payments:view", "expenses:view", "reports:view", "attendance:view",
-  ];
   for (const permissionKey of modules.flatMap((module) => actions.map((action) => `${module}:${action}`)))
     await db.insert(schema.rolePermissions).values({ roleId: roleIds.get("super_admin")!, permissionId: permissionIds.get(permissionKey)! }).onConflictDoNothing();
-  for (const permissionKey of employeePermissions)
+  for (const permissionKey of permissionIds.keys())
     await db.insert(schema.rolePermissions).values({ roleId: roleIds.get("employee")!, permissionId: permissionIds.get(permissionKey)! }).onConflictDoNothing();
   await db.delete(schema.userRoles).where(eq(schema.userRoles.userId, adminId));
   await db.insert(schema.userRoles).values({ userId: adminId, roleId: roleIds.get("super_admin")! }).onConflictDoNothing();
@@ -69,9 +64,20 @@ async function main() {
     ["clients", "Clients", "Client details and records."],
     ["employees", "People", "Team directory and activity."],
     ["finance", "Finance", "Invoices, payments and expenses."],
+    ["attendance", "Attendance & leave", "Check in, check out and request leave."],
+    ["payroll", "Payroll", "Employee salary records."],
+    ["purchasing", "Vendors & purchasing", "Supplier directory and purchase orders."],
+    ["inventory", "Inventory & assets", "Stock quantities and unit costs."],
+    ["quotations", "Quotations", "Client quotes and expiry dates."],
+    ["reports", "Reports", "Workspace, finance and outreach summaries."],
+    ["notifications", "Notifications", "Updates that need your attention."],
   ] as const;
   for (const [key, label, description] of features)
     await db.insert(schema.workspaceFeatures).values({ key, label, description, enabled: true }).onConflictDoNothing();
+  for (const [name, annualAllowance] of [["Annual leave", 18], ["Sick leave", 8], ["Personal leave", 4]] as const) {
+    const [existingType] = await db.select({ id: schema.leaveTypes.id }).from(schema.leaveTypes).where(eq(schema.leaveTypes.name, name)).limit(1);
+    if (!existingType) await db.insert(schema.leaveTypes).values({ name, annualAllowance });
+  }
   console.log(`Workspace ready. Sign in as ${email}. No sample business records were created.`);
 }
 

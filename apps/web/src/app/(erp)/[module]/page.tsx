@@ -1,15 +1,6 @@
-import { ComingSoonPage } from "@/components/coming-soon";
-const titles: Record<string, string> = {
-  projects: "Projects & tasks",
-  attendance: "Attendance & leave",
-  payroll: "Payroll",
-  vendors: "Vendors & purchasing",
-  inventory: "Inventory & assets",
-  quotations: "Quotations",
-  reports: "Reports center",
-  notifications: "Notifications",
-};
+import { Phase2Workspace } from "@/components/phase2-workspace";
+const modules = new Set(["attendance", "payroll", "vendors", "inventory", "quotations", "reports", "notifications"]);
 export default async function ModuleStub({ params }: { params: Promise<{ module: string }> }) {
   const { module } = await params;
-  return <ComingSoonPage title={titles[module] ?? "Page not found"} />;
+  return modules.has(module) ? <Phase2Workspace module={module} /> : <main className="p-8 text-sm">Page not found.</main>;
 }
