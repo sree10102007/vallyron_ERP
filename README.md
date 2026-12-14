@@ -33,4 +33,4 @@ The web app runs at [http://localhost:3000](http://localhost:3000), the API at [
 
 Amounts are stored as integer paise. Invoice tax components and line totals are persisted as issue-time snapshots. Invoice income and approved expenses feed dashboard and P&L aggregates. Business records are archived with `deleted_at`; audit entries record create, edit and delete actions. Phase 2 tables exist in the schema and their screens currently show a Coming soon page.
 
-Uploads use a configured local storage directory in development. Set `UPLOAD_DIR` to a private persistent volume in deployment; serve files through an authenticated API route, not a public static directory.
+Uploads use a configured local storage directory in development. Set `UPLOAD_DIR` to a private persistent volume in deployment; serve files through an authenticated API route, not a public static directory. 
