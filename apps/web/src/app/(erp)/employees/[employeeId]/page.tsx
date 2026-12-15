@@ -142,7 +142,7 @@ export default function EmployeeProfilePage() {
   });
   async function downloadDocument(assetId: string, filename: string) {
     const response = await fetch(`${api}/files/${assetId}`, { credentials: "include" });
-    if (!response.ok) throw new Error("Only the uploader or a Super Admin can download this file");
+    if (!response.ok) throw new Error("You do not have permission to download this file");
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
@@ -346,7 +346,7 @@ export default function EmployeeProfilePage() {
                   <div>
                     <h2 className="text-sm font-semibold">Documents</h2>
                     <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                      Private personnel records, limited to the uploader and Super Admin.
+                      Private personnel records are available to authorized employee-module users.
                     </p>
                   </div>
                   {canEditEmployee && (

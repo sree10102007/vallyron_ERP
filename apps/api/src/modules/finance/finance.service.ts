@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db, schema } from "@vallyron/db";
-import type { CreateExpenseInput, CreateInvoiceInput, CreatePaymentInput } from "@vallyron/shared";
+import type { CreateExpenseInput, CreateInvoiceInput, CreatePaymentInput, UpdateExpenseInput, UpdateInvoiceInput } from "@vallyron/shared";
 const day = (value: Date | string) => (typeof value === "string" ? value : value.toISOString().slice(0, 10));
 
 @Injectable()
@@ -42,24 +42,32 @@ export class FinanceService {
   }
   async getInvoice(id: string) {
     const [invoice] = await db
-      .select()
+      .select({ ...schema.invoices, clientName: schema.clients.name, clientEmail: schema.clients.email, clientBillingAddress: schema.clients.billingAddress, clientGstin: schema.clients.gstin })
       .from(schema.invoices)
+      .innerJoin(schema.clients, eq(schema.clients.id, schema.invoices.clientId))
       .where(and(eq(schema.invoices.id, id), isNull(schema.invoices.deletedAt)))
       .limit(1);
     if (!invoice) throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Invoice not found" } });
-    const [lines, taxes, allocations] = await Promise.all([
+    const [lines, taxes, allocations, audit] = await Promise.all([
       db.select().from(schema.invoiceLineItems).where(eq(schema.invoiceLineItems.invoiceId, id)),
       db.select().from(schema.invoiceTaxes).where(eq(schema.invoiceTaxes.invoiceId, id)),
-      db.select().from(schema.paymentAllocations).where(eq(schema.paymentAllocations.invoiceId, id)),
+      db.select({ id: schema.paymentAllocations.id, paymentId: schema.paymentAllocations.paymentId, amountPaise: schema.paymentAllocations.amountPaise, createdAt: schema.paymentAllocations.createdAt, receivedAt: schema.payments.receivedAt, method: schema.payments.method, reference: schema.payments.reference }).from(schema.paymentAllocations).innerJoin(schema.payments, eq(schema.payments.id, schema.paymentAllocations.paymentId)).where(and(eq(schema.paymentAllocations.invoiceId, id), isNull(schema.payments.deletedAt))),
+      db.select({ id: schema.auditLogs.id, action: schema.auditLogs.action, summary: schema.auditLogs.summary, createdAt: schema.auditLogs.createdAt, actorName: schema.users.name }).from(schema.auditLogs).leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.actorId)).where(and(eq(schema.auditLogs.module, "invoices"), eq(schema.auditLogs.recordId, id))).orderBy(desc(schema.auditLogs.createdAt)),
     ]);
-    return { data: { ...invoice, lines, taxes, allocations } };
+    return { data: { ...invoice, lines, taxes, allocations, audit } };
   }
   async createInvoice(input: CreateInvoiceInput, actorId: string) {
     return db.transaction(async (tx) => {
       const [client] = await tx
         .select({ id: schema.clients.id })
         .from(schema.clients)
-        .where(and(eq(schema.clients.id, input.clientId), isNull(schema.clients.deletedAt)))
+        .where(
+          and(
+            eq(schema.clients.id, input.clientId),
+            eq(schema.clients.status, "active"),
+            isNull(schema.clients.deletedAt),
+          ),
+        )
         .limit(1);
       if (!client)
         throw new BadRequestException({
@@ -73,6 +81,7 @@ export class FinanceService {
       const baseRows = input.lines.map((line, index) => ({
         line,
         index,
+        quantityMilli: Math.round(line.quantity * 1000),
         base: Math.max(
           0,
           Math.round((line.unitPricePaise * Math.round(line.quantity * 1000)) / 1000) - line.discountPaise,
@@ -122,7 +131,7 @@ export class FinanceService {
           .values({
             invoiceId: invoice.id,
             description: row.line.description,
-            quantityMilli: Math.round(row.line.quantity * 1000),
+            quantityMilli: row.quantityMilli,
             unitPricePaise: row.line.unitPricePaise,
             discountPaise: row.line.discountPaise + invoiceDiscounts[index]!,
             taxRateBps: row.line.taxRateBps,
@@ -189,8 +198,12 @@ export class FinanceService {
       const [invoice] = await tx
         .update(schema.invoices)
         .set({ status: "sent", issuedAt: new Date(), updatedAt: new Date() })
-        .where(eq(schema.invoices.id, id))
+        .where(and(eq(schema.invoices.id, id), isNull(schema.invoices.deletedAt), eq(schema.invoices.status, "draft")))
         .returning();
+      if (!invoice)
+        throw new BadRequestException({
+          error: { code: "INVALID_STATUS", message: "Only draft invoices can be issued" },
+        });
       await tx.insert(schema.auditLogs).values({
         actorId,
         module: "invoices",
@@ -200,6 +213,40 @@ export class FinanceService {
         before,
         after: invoice,
       });
+      return { data: invoice };
+    });
+  }
+  async updateDraftInvoice(id: string, input: UpdateInvoiceInput, actorId: string) {
+    return db.transaction(async (tx) => {
+      const [before] = await tx.select().from(schema.invoices).where(and(eq(schema.invoices.id, id), isNull(schema.invoices.deletedAt))).limit(1);
+      if (!before) throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Invoice not found" } });
+      if (before.status !== "draft" || before.paidPaise !== 0) throw new BadRequestException({ error: { code: "INVALID_STATUS", message: "Only an unpaid draft invoice can be edited" } });
+      const [client] = await tx.select({ id: schema.clients.id }).from(schema.clients).where(and(eq(schema.clients.id, input.clientId), eq(schema.clients.status, "active"), isNull(schema.clients.deletedAt))).limit(1);
+      if (!client) throw new BadRequestException({ error: { code: "INVALID_CLIENT", message: "Choose an active client" } });
+      const [company] = await tx.select({ gstin: schema.companySettings.gstin }).from(schema.companySettings).limit(1);
+      const rows = input.lines.map((line, index) => ({ line, index, quantityMilli: Math.round(line.quantity * 1000), base: Math.max(0, Math.round((line.unitPricePaise * Math.round(line.quantity * 1000)) / 1000) - line.discountPaise) }));
+      const subtotal = rows.reduce((sum, row) => sum + row.base, 0);
+      if (input.discountPaise > subtotal) throw new BadRequestException({ error: { code: "INVALID_DISCOUNT", message: "Invoice discount can’t exceed the subtotal" } });
+      let allocatedDiscount = 0;
+      const computed = rows.map((row, index) => {
+        const invoiceDiscount = index === rows.length - 1 ? input.discountPaise - allocatedDiscount : Math.round((input.discountPaise * row.base) / (subtotal || 1));
+        allocatedDiscount += invoiceDiscount;
+        const taxable = row.base - invoiceDiscount;
+        const tax = Math.round((taxable * row.line.taxRateBps) / 10000);
+        return { ...row, invoiceDiscount, tax, total: taxable + tax };
+      });
+      await tx.delete(schema.invoiceTaxes).where(eq(schema.invoiceTaxes.invoiceId, id));
+      await tx.delete(schema.invoiceLineItems).where(eq(schema.invoiceLineItems.invoiceId, id));
+      const [invoice] = await tx.update(schema.invoices).set({ clientId: input.clientId, issueDate: day(input.issueDate), dueDate: day(input.dueDate), placeOfSupply: input.placeOfSupply, subtotalPaise: subtotal, discountPaise: input.discountPaise, taxPaise: computed.reduce((sum, row) => sum + row.tax, 0), totalPaise: computed.reduce((sum, row) => sum + row.total, 0), updatedAt: new Date() }).where(and(eq(schema.invoices.id, id), eq(schema.invoices.status, "draft"), eq(schema.invoices.paidPaise, 0), isNull(schema.invoices.deletedAt))).returning();
+      if (!invoice) throw new BadRequestException({ error: { code: "INVALID_STATUS", message: "Only an unpaid draft invoice can be edited" } });
+      for (const row of computed) {
+        const [line] = await tx.insert(schema.invoiceLineItems).values({ invoiceId: id, description: row.line.description, quantityMilli: row.quantityMilli, unitPricePaise: row.line.unitPricePaise, discountPaise: row.line.discountPaise + row.invoiceDiscount, taxRateBps: row.line.taxRateBps, lineTotalPaise: row.total, sortOrder: row.index, createdBy: actorId }).returning();
+        if (company?.gstin?.slice(0, 2) === input.placeOfSupply) {
+          const halfRate = Math.floor(row.line.taxRateBps / 2), halfTax = Math.floor(row.tax / 2);
+          await tx.insert(schema.invoiceTaxes).values([{ invoiceId: id, lineItemId: line.id, component: "CGST", rateBps: halfRate, amountPaise: halfTax, createdBy: actorId }, { invoiceId: id, lineItemId: line.id, component: "SGST", rateBps: row.line.taxRateBps - halfRate, amountPaise: row.tax - halfTax, createdBy: actorId }]);
+        } else await tx.insert(schema.invoiceTaxes).values({ invoiceId: id, lineItemId: line.id, component: "IGST", rateBps: row.line.taxRateBps, amountPaise: row.tax, createdBy: actorId });
+      }
+      await tx.insert(schema.auditLogs).values({ actorId, module: "invoices", action: "edit", recordId: id, summary: `Updated draft invoice ${invoice.invoiceNumber}`, before, after: invoice });
       return { data: invoice };
     });
   }
@@ -219,8 +266,19 @@ export class FinanceService {
       const [invoice] = await tx
         .update(schema.invoices)
         .set({ status: "void", updatedAt: new Date() })
-        .where(eq(schema.invoices.id, id))
+        .where(
+          and(
+            eq(schema.invoices.id, id),
+            isNull(schema.invoices.deletedAt),
+            eq(schema.invoices.paidPaise, 0),
+            sql`${schema.invoices.status} <> 'void'::invoice_status`,
+          ),
+        )
         .returning();
+      if (!invoice)
+        throw new BadRequestException({
+          error: { code: "PAYMENTS_EXIST", message: "An invoice cannot be voided after a payment is allocated" },
+        });
       await tx.insert(schema.auditLogs).values({
         actorId,
         module: "invoices",
@@ -252,6 +310,7 @@ export class FinanceService {
           clientName: schema.clients.name,
           receivedAt: schema.payments.receivedAt,
           amountPaise: schema.payments.amountPaise,
+          allocatedPaise: schema.payments.allocatedPaise,
           method: schema.payments.method,
           reference: schema.payments.reference,
         })
@@ -274,22 +333,35 @@ export class FinanceService {
       const [client] = await tx
         .select({ id: schema.clients.id })
         .from(schema.clients)
-        .where(and(eq(schema.clients.id, input.clientId), isNull(schema.clients.deletedAt)))
+        .where(
+          and(
+            eq(schema.clients.id, input.clientId),
+            eq(schema.clients.status, "active"),
+            isNull(schema.clients.deletedAt),
+          ),
+        )
         .limit(1);
       if (!client)
         throw new BadRequestException({
           error: { code: "INVALID_CLIENT", message: "Choose an active client" },
         });
       const allocations = new Map<string, number>();
-      for (const item of input.allocations)
-        allocations.set(item.invoiceId, (allocations.get(item.invoiceId) ?? 0) + item.amountPaise);
+      for (const item of input.allocations) {
+        if (allocations.has(item.invoiceId))
+          throw new BadRequestException({
+            error: { code: "DUPLICATE_ALLOCATION", message: "Each invoice can be allocated only once per payment" },
+          });
+        allocations.set(item.invoiceId, item.amountPaise);
+      }
       const allocated = [...allocations.values()].reduce((sum, n) => sum + n, 0);
       if (allocated > input.amountPaise)
         throw new BadRequestException({
           error: { code: "OVER_ALLOCATED", message: "Allocations can’t exceed the payment amount" },
         });
-      const invoiceRows = [];
-      for (const [invoiceId, amountPaise] of allocations) {
+      const allocationRows = [...allocations.entries()]
+        .map(([invoiceId, amountPaise]) => ({ invoiceId, amountPaise }))
+        .sort((left, right) => left.invoiceId.localeCompare(right.invoiceId));
+      for (const { invoiceId } of allocationRows) {
         const [invoice] = await tx
           .select()
           .from(schema.invoices)
@@ -301,21 +373,13 @@ export class FinanceService {
             ),
           )
           .limit(1);
-        if (!invoice || invoice.status === "void" || invoice.status === "draft")
+        if (!invoice || !["sent", "partially_paid", "overdue"].includes(invoice.status))
           throw new BadRequestException({
             error: {
               code: "INVALID_INVOICE",
               message: "Payment allocations must use an issued invoice for this client",
             },
           });
-        if (amountPaise > invoice.totalPaise - invoice.paidPaise)
-          throw new BadRequestException({
-            error: {
-              code: "OVERPAYMENT",
-              message: `Allocation exceeds the balance on ${invoice.invoiceNumber}`,
-            },
-          });
-        invoiceRows.push({ invoice, amountPaise });
       }
       const [payment] = await tx
         .insert(schema.payments)
@@ -328,19 +392,50 @@ export class FinanceService {
           createdBy: actorId,
         })
         .returning();
-      for (const { invoice, amountPaise } of invoiceRows) {
+      const [reservedPayment] = await tx
+        .update(schema.payments)
+        .set({ allocatedPaise: sql`${schema.payments.allocatedPaise} + ${allocated}`, updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.payments.id, payment.id),
+            isNull(schema.payments.deletedAt),
+            sql`${schema.payments.allocatedPaise} + ${allocated} <= ${schema.payments.amountPaise}`,
+          ),
+        )
+        .returning();
+      if (!reservedPayment)
+        throw new BadRequestException({
+          error: { code: "OVER_ALLOCATED", message: "Payment is no longer eligible for these allocations" },
+        });
+      const appliedAllocations: Array<{ invoiceId: string; amountPaise: number; paidPaise: number }> = [];
+      for (const { invoiceId, amountPaise } of allocationRows) {
+        // PostgreSQL acquires a row lock for this conditional update and re-checks
+        // the balance predicate after a concurrent allocation commits.
+        const [invoice] = await tx
+          .update(schema.invoices)
+          .set({
+            paidPaise: sql`${schema.invoices.paidPaise} + ${amountPaise}`,
+            status: sql`case when ${schema.invoices.paidPaise} + ${amountPaise} = ${schema.invoices.totalPaise} then 'paid'::invoice_status else 'partially_paid'::invoice_status end`,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(schema.invoices.id, invoiceId),
+              eq(schema.invoices.clientId, input.clientId),
+              isNull(schema.invoices.deletedAt),
+              sql`${schema.invoices.status} in ('sent'::invoice_status, 'partially_paid'::invoice_status, 'overdue'::invoice_status)`,
+              sql`${schema.invoices.paidPaise} + ${amountPaise} <= ${schema.invoices.totalPaise}`,
+            ),
+          )
+          .returning({ id: schema.invoices.id, paidPaise: schema.invoices.paidPaise });
+        if (!invoice)
+          throw new BadRequestException({
+            error: { code: "OVERPAYMENT", message: "Invoice is no longer eligible for this allocation" },
+          });
         await tx
           .insert(schema.paymentAllocations)
           .values({ paymentId: payment.id, invoiceId: invoice.id, amountPaise, createdBy: actorId });
-        const paid = invoice.paidPaise + amountPaise;
-        await tx
-          .update(schema.invoices)
-          .set({
-            paidPaise: paid,
-            status: paid === invoice.totalPaise ? "paid" : "partially_paid",
-            updatedAt: new Date(),
-          })
-          .where(eq(schema.invoices.id, invoice.id));
+        appliedAllocations.push({ invoiceId: invoice.id, amountPaise, paidPaise: invoice.paidPaise });
       }
       await tx.insert(schema.auditLogs).values({
         actorId,
@@ -348,9 +443,9 @@ export class FinanceService {
         action: "create",
         recordId: payment.id,
         summary: `Recorded payment of ${payment.amountPaise} paise`,
-        after: payment,
+        after: { ...reservedPayment, allocations: appliedAllocations },
       });
-      return { data: payment };
+      return { data: reservedPayment };
     });
   }
   async categories() {
@@ -424,6 +519,17 @@ export class FinanceService {
         summary: `Recorded expense ${expense.description}`,
         after: expense,
       });
+      return { data: expense };
+    });
+  }
+  async updateExpense(id: string, input: UpdateExpenseInput, actorId: string) {
+    return db.transaction(async (tx) => {
+      const [before] = await tx.select().from(schema.expenses).where(and(eq(schema.expenses.id, id), isNull(schema.expenses.deletedAt))).limit(1);
+      if (!before) throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Expense not found" } });
+      const [category] = await tx.select({ id: schema.expenseCategories.id }).from(schema.expenseCategories).where(and(eq(schema.expenseCategories.id, input.categoryId), isNull(schema.expenseCategories.deletedAt))).limit(1);
+      if (!category) throw new BadRequestException({ error: { code: "INVALID_CATEGORY", message: "Choose an active expense category" } });
+      const [expense] = await tx.update(schema.expenses).set({ categoryId: input.categoryId, vendorName: input.vendorName, incurredAt: day(input.incurredAt), description: input.description, amountPaise: input.amountPaise, taxPaise: input.taxPaise, updatedAt: new Date() }).where(and(eq(schema.expenses.id, id), isNull(schema.expenses.deletedAt))).returning();
+      await tx.insert(schema.auditLogs).values({ actorId, module: "expenses", action: "edit", recordId: id, summary: `Updated expense ${expense.description}`, before, after: expense });
       return { data: expense };
     });
   }
