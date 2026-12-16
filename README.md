@@ -206,10 +206,23 @@ The visuals below are scalable SVG illustrations of the product direction and sh
 
 These are follow-up production and workflow tasks. Completed items are checked; unchecked items are still open and should not be treated as available product behavior.
 
+### Product direction & navigation
+
+- [ ] Recenter the roadmap as a lightweight tracking app for projects, attendance, teams and client outreach; prioritize these workflows over ERP expansion.
+- [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
+- [ ] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
+
+
 ### Product workflows
 
-- [ ] Attendance: add company timezone and holiday settings, editable attendance corrections with audit history, and clear late/remote/half-day statuses.
-- [x] Leave: configure leave types and allowances; prevent overlapping requests; show weekday balances; notify requesters when a request is approved or declined.
+- [ ] Teams and channels: let users create teams and custom channels with membership controls.
+- [ ] Employee onboarding: support invite links and user-ID sign-in without requiring email addresses.
+- [ ] Project workspaces: put each project's todos, chat, information and links together.
+- [ ] Marketing tracker: show daily outreach in a calendar with contact details, activity notes, follow-ups and progress.
+- [ ] Potential clients: track prospects, outreach history, status and progress toward becoming clients.
+- [ ] Progress charts: visualize project completion, attendance trends and marketing activity.
+- [ ] Attendance: add a calendar of attendance and login days, company timezone and holiday settings, editable corrections with audit history, and clear late/remote/half-day statuses.
+- [ ] Remove leave management and its navigation/workflows; retain attendance and define a safe migration for existing leave records.
 - [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
 - [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.
 - [ ] Inventory: add stock movement history, locations, low-stock thresholds, adjustments with reasons and reconciliation reports.
