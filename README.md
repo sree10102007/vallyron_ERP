@@ -208,7 +208,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 
 ### Product direction & navigation
 
-- [ ] Replace ERP-first product framing with a lightweight tracking workspace centered on projects, attendance, teams and client outreach; remove or de-scope ERP workflows such as payroll, purchasing, inventory and quotations.
+- [ ] Replace ERP-first branding, navigation and roadmap with a lightweight tracking workspace centered on projects, attendance, teams and client outreach; remove or de-scope payroll, purchasing, inventory and quotation workflows.
 - [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
 - [ ] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
 
@@ -223,9 +223,9 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Progress charts: visualize project completion, attendance trends and marketing activity.
 - [ ] Attendance: add a calendar of attendance and login days, company timezone and holiday settings, editable corrections with audit history, and clear late/remote/half-day statuses.
 - [ ] Remove leave management and its navigation/workflows; retain attendance and define a safe migration for existing leave records.
-- [ ] Reports: add date range and team filters, CSV/PDF export, saved reports and access checks for sensitive payroll data.
-- [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments and leave decisions already create linked notifications.
-- [ ] Add pagination and page-level search to attendance, leave, payroll, vendors, purchase orders, inventory, quotations and notifications as datasets grow. Add global search only when it can return permission-checked records and clearly name its scope.
+- [ ] Reports: add date, team and project filters, exports and saved views for project progress, attendance, outreach and the client pipeline, with appropriate access checks.
+- [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments already create linked notifications.
+- [ ] Add pagination to attendance, projects and tasks, employees, prospects and clients, marketing activity and notifications as datasets grow.
 
 ### Production readiness
 
@@ -233,7 +233,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
 - [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. `pnpm test` currently covers leave date and balance rules.
-- [ ] Review employee, salary, client and finance data access policies before onboarding a real team.
+- [ ] Review access controls for employee, attendance, client and marketing records before onboarding a real team.
 
 ## Data notes
 
