@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -49,7 +50,7 @@ export const users = pgTable(
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
     status: userStatusEnum("status").notNull().default("active"),
-    themePreference: varchar("theme_preference", { length: 10 }).notNull().default("dark"),
+    themePreference: varchar("theme_preference", { length: 10 }).notNull().default("system"),
     ...timestamps,
     ...softDelete,
   },
@@ -203,6 +204,8 @@ export const fileAssets = pgTable(
     mimeType: varchar("mime_type", { length: 150 }).notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    accessModule: varchar("access_module", { length: 50 }),
+    accessResourceId: uuid("access_resource_id"),
     ...timestamps,
     ...softDelete,
   },
@@ -374,6 +377,8 @@ export const invoices = pgTable(
     uniqueIndex("invoices_number_uq").on(t.invoiceNumber),
     index("invoices_client_idx").on(t.clientId),
     index("invoices_due_idx").on(t.dueDate, t.status),
+    check("invoices_total_non_negative_ck", sql`${t.totalPaise} >= 0`),
+    check("invoices_paid_in_range_ck", sql`${t.paidPaise} >= 0 and ${t.paidPaise} <= ${t.totalPaise}`),
   ],
 );
 export const invoiceLineItems = pgTable(
@@ -418,13 +423,19 @@ export const payments = pgTable(
       .references(() => clients.id),
     receivedAt: date("received_at").notNull(),
     amountPaise: integer("amount_paise").notNull(),
+    allocatedPaise: integer("allocated_paise").notNull().default(0),
     method: varchar("method", { length: 30 }).notNull(),
     reference: varchar("reference", { length: 120 }),
     notes: text("notes"),
     ...timestamps,
     ...softDelete,
   },
-  (t) => [index("payments_client_idx").on(t.clientId), index("payments_received_idx").on(t.receivedAt)],
+  (t) => [
+    index("payments_client_idx").on(t.clientId),
+    index("payments_received_idx").on(t.receivedAt),
+    check("payments_amount_positive_ck", sql`${t.amountPaise} > 0`),
+    check("payments_allocated_in_range_ck", sql`${t.allocatedPaise} >= 0 and ${t.allocatedPaise} <= ${t.amountPaise}`),
+  ],
 );
 export const paymentAllocations = pgTable(
   "payment_allocations",
@@ -442,6 +453,7 @@ export const paymentAllocations = pgTable(
   (t) => [
     uniqueIndex("payment_allocations_pair_uq").on(t.paymentId, t.invoiceId),
     index("payment_allocations_invoice_idx").on(t.invoiceId),
+    check("payment_allocations_amount_positive_ck", sql`${t.amountPaise} > 0`),
   ],
 );
 export const expenseCategories = pgTable(
@@ -479,12 +491,8 @@ export const expenses = pgTable(
 export const projects = pgTable("projects", {
   id: uuid("id").defaultRandom().primaryKey(),
   clientId: uuid("client_id").references(() => clients.id),
-  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
   name: varchar("name", { length: 200 }).notNull(),
-  description: text("description"),
   status: varchar("status", { length: 30 }).notNull().default("planned"),
-  priority: varchar("priority", { length: 20 }).notNull().default("normal"),
-  health: varchar("health", { length: 20 }).notNull().default("on_track"),
   budgetPaise: integer("budget_paise").notNull().default(0),
   startDate: date("start_date"),
   endDate: date("end_date"),
@@ -492,18 +500,15 @@ export const projects = pgTable("projects", {
   ...softDelete,
 });
 export const tasks = pgTable("tasks", {
-  ...timestamps,
   id: uuid("id").defaultRandom().primaryKey(),
   projectId: uuid("project_id")
-    .references(() => projects.id, { onDelete: "set null" }),
+    .notNull()
+    .references(() => projects.id),
   assigneeId: uuid("assignee_id").references(() => employees.id),
-  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   title: varchar("title", { length: 200 }).notNull(),
-  description: text("description"),
   status: varchar("status", { length: 30 }).notNull().default("todo"),
-  priority: varchar("priority", { length: 20 }).notNull().default("normal"),
   dueDate: date("due_date"),
-  completedAt: timestamp("completed_at", { withTimezone: true }),
+  ...timestamps,
   ...softDelete,
 });
 export const employeeAttendance = pgTable(
@@ -597,96 +602,6 @@ export const quotations = pgTable(
     ...softDelete,
   },
   (t) => [uniqueIndex("quotations_number_uq").on(t.quoteNumber)],
-);
-export const workUpdates = pgTable(
-  "work_updates",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    kind: varchar("kind", { length: 24 }).notNull().default("update"),
-    summary: varchar("summary", { length: 200 }).notNull(),
-    body: text("body"),
-    ...timestamps,
-  },
-  (t) => [index("work_updates_author_idx").on(t.authorId, t.createdAt), index("work_updates_project_idx").on(t.projectId, t.createdAt)],
-);
-export const teamMessages = pgTable(
-  "team_messages",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    recipientId: uuid("recipient_id").references(() => users.id, { onDelete: "cascade" }),
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
-    channel: varchar("channel", { length: 40 }).notNull().default("team"),
-    body: text("body").notNull(),
-    ...timestamps,
-  },
-  (t) => [index("team_messages_channel_idx").on(t.channel, t.createdAt), index("team_messages_direct_idx").on(t.authorId, t.recipientId, t.createdAt)],
-);
-export const marketingActivities = pgTable(
-  "marketing_activities",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
-    actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    type: varchar("type", { length: 24 }).notNull().default("call"),
-    outcome: varchar("outcome", { length: 40 }).notNull().default("connected"),
-    notes: text("notes"),
-    followUpAt: date("follow_up_at"),
-    contactedAt: timestamp("contacted_at", { withTimezone: true }).notNull().defaultNow(),
-    ...timestamps,
-  },
-  (t) => [index("marketing_activities_actor_idx").on(t.actorId, t.contactedAt), index("marketing_activities_client_idx").on(t.clientId, t.contactedAt)],
-);
-export const workspaceFeatures = pgTable("workspace_features", {
-  key: varchar("key", { length: 40 }).primaryKey(),
-  label: varchar("label", { length: 100 }).notNull(),
-  description: text("description").notNull(),
-  enabled: boolean("enabled").notNull().default(true),
-  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
-  ...timestamps,
-});
-export const userFeaturePreferences = pgTable(
-  "user_feature_preferences",
-  {
-    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    featureKey: varchar("feature_key", { length: 40 }).notNull().references(() => workspaceFeatures.key, { onDelete: "cascade" }),
-    enabled: boolean("enabled").notNull().default(true),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.featureKey] })],
-);
-export const invitations = pgTable(
-  "invitations",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    email: varchar("email", { length: 254 }).notNull(),
-    name: varchar("name", { length: 150 }).notNull(),
-    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
-    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [uniqueIndex("invitations_token_hash_uq").on(t.tokenHash), index("invitations_email_idx").on(t.email, t.expiresAt)],
-);
-export const workNotifications = pgTable(
-  "work_notifications",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    recipientId: uuid("recipient_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
-    kind: varchar("kind", { length: 32 }).notNull(),
-    title: varchar("title", { length: 200 }).notNull(),
-    body: text("body"),
-    href: varchar("href", { length: 300 }),
-    readAt: timestamp("read_at", { withTimezone: true }),
-    ...timestamps,
-  },
-  (t) => [index("work_notifications_user_idx").on(t.recipientId, t.readAt, t.createdAt)],
 );
 export const notificationTemplates = pgTable("notification_templates", {
   id: uuid("id").defaultRandom().primaryKey(),

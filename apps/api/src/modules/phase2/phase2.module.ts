@@ -1,131 +1,76 @@
-import { BadRequestException, Body, Controller, Get, Module, Param, Patch, Post, Req } from "@nestjs/common";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
-import { z } from "zod";
-import { db, schema } from "@vallyron/db";
+import { Controller, Get, Module } from "@nestjs/common";
 import { RequirePermission } from "../../common/access.guard.js";
 
-type UserRequest = { userId: string };
-function parse<T>(result: z.SafeParseReturnType<unknown, T>): T {
-  if (!result.success) throw new BadRequestException(result.error.issues[0]?.message ?? "Invalid input");
-  return result.data;
-}
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const vendorInput = z.object({ name: z.string().trim().min(2).max(200), email: z.string().email().or(z.literal("")).optional(), gstin: z.string().max(15).optional(), address: z.string().max(2000).optional() });
-const itemInput = z.object({ sku: z.string().trim().min(1).max(80), name: z.string().trim().min(2).max(200), quantity: z.coerce.number().int().min(0), unitCostPaise: z.coerce.number().int().min(0) });
-const quoteInput = z.object({ clientId: z.string().uuid(), quoteNumber: z.string().trim().min(2).max(40), expiresAt: date.optional(), totalPaise: z.coerce.number().int().positive(), status: z.enum(["draft", "sent", "accepted", "declined"]).default("draft") });
-const leaveInput = z.object({ leaveTypeId: z.string().uuid(), startDate: date, endDate: date }).refine((x) => x.startDate <= x.endDate, "End date must be on or after start date");
-const statusInput = z.object({ status: z.enum(["approved", "rejected"]) });
-const purchaseInput = z.object({ vendorId: z.string().uuid(), orderNumber: z.string().trim().min(2).max(40), totalPaise: z.coerce.number().int().positive() });
-
-async function employeeFor(userId: string) {
-  const [employee] = await db.select().from(schema.employees).where(and(eq(schema.employees.userId, userId), isNull(schema.employees.deletedAt))).limit(1);
-  if (!employee) throw new BadRequestException("Your account is not linked to an employee record yet.");
-  return employee;
+function comingSoon(module: string) {
+  return { data: { module, status: "coming_soon" as const } };
 }
 
 @Controller("attendance")
-class AttendanceController {
-  @Get() @RequirePermission("attendance", "view")
-  async list(@Req() req: UserRequest) {
-    const data = await db.select({ id: schema.employeeAttendance.id, employeeId: schema.employeeAttendance.employeeId, employeeName: sql<string>`concat(${schema.employees.firstName}, ' ', ${schema.employees.lastName})`, workDate: schema.employeeAttendance.workDate, checkIn: schema.employeeAttendance.checkIn, checkOut: schema.employeeAttendance.checkOut, status: schema.employeeAttendance.status }).from(schema.employeeAttendance).innerJoin(schema.employees, eq(schema.employeeAttendance.employeeId, schema.employees.id)).where(isNull(schema.employeeAttendance.deletedAt)).orderBy(desc(schema.employeeAttendance.workDate)).limit(100);
-    const employee = await employeeFor(req.userId);
-    return { data, employeeId: employee.id, today: new Date().toISOString().slice(0, 10) };
-  }
-  @Post("check-in") @RequirePermission("attendance", "create")
-  async checkIn(@Req() req: UserRequest) {
-    const employee = await employeeFor(req.userId); const today = new Date().toISOString().slice(0, 10);
-    const [row] = await db.insert(schema.employeeAttendance).values({ employeeId: employee.id, workDate: today, checkIn: new Date(), status: "present" }).onConflictDoUpdate({ target: [schema.employeeAttendance.employeeId, schema.employeeAttendance.workDate], set: { checkIn: sql`coalesce(${schema.employeeAttendance.checkIn}, now())`, status: "present", updatedAt: new Date() } }).returning();
-    return { data: row };
-  }
-  @Post("check-out") @RequirePermission("attendance", "edit")
-  async checkOut(@Req() req: UserRequest) {
-    const employee = await employeeFor(req.userId); const today = new Date().toISOString().slice(0, 10);
-    const [row] = await db.update(schema.employeeAttendance).set({ checkOut: new Date(), updatedAt: new Date() }).where(and(eq(schema.employeeAttendance.employeeId, employee.id), eq(schema.employeeAttendance.workDate, today))).returning();
-    if (!row) throw new BadRequestException("Check in before checking out.");
-    return { data: row };
+class AttendanceStubController {
+  @Get() @RequirePermission("attendance", "view") list() {
+    return comingSoon("attendance");
   }
 }
-
 @Controller("leave-requests")
-class LeaveController {
-  @Get() @RequirePermission("attendance", "view")
-  async list() {
-    const [types, requests] = await Promise.all([
-      db.select().from(schema.leaveTypes).where(isNull(schema.leaveTypes.deletedAt)).orderBy(schema.leaveTypes.name),
-      db.select({ id: schema.leaveRequests.id, employeeId: schema.leaveRequests.employeeId, employeeName: sql<string>`concat(${schema.employees.firstName}, ' ', ${schema.employees.lastName})`, leaveTypeId: schema.leaveRequests.leaveTypeId, leaveType: schema.leaveTypes.name, startDate: schema.leaveRequests.startDate, endDate: schema.leaveRequests.endDate, status: schema.leaveRequests.status, createdAt: schema.leaveRequests.createdAt }).from(schema.leaveRequests).innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id)).innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id)).where(isNull(schema.leaveRequests.deletedAt)).orderBy(desc(schema.leaveRequests.createdAt)).limit(100),
-    ]);
-    return { data: requests, types };
-  }
-  @Post() @RequirePermission("attendance", "create")
-  async create(@Body() body: unknown, @Req() req: UserRequest) {
-    const input = parse(leaveInput.safeParse(body)); const employee = await employeeFor(req.userId);
-    const [row] = await db.insert(schema.leaveRequests).values({ ...input, employeeId: employee.id }).returning();
-    return { data: row };
-  }
-  @Patch(":id") @RequirePermission("attendance", "edit")
-  async update(@Param("id") id: string, @Body() body: unknown, @Req() req: UserRequest) {
-    const input = parse(statusInput.safeParse(body));
-    const [row] = await db.update(schema.leaveRequests).set({ status: input.status, approverId: req.userId, updatedAt: new Date() }).where(eq(schema.leaveRequests.id, id)).returning();
-    if (!row) throw new BadRequestException("Leave request not found.");
-    return { data: row };
+class LeaveStubController {
+  @Get() @RequirePermission("attendance", "view") list() {
+    return comingSoon("leave");
   }
 }
-
 @Controller("payroll")
-class PayrollController {
-  @Get() @RequirePermission("payroll", "view")
-  async list() {
-    const data = await db.select({ id: schema.salaryRecords.id, employeeId: schema.salaryRecords.employeeId, employeeCode: schema.employees.employeeCode, employeeName: sql<string>`concat(${schema.employees.firstName}, ' ', ${schema.employees.lastName})`, amountPaise: schema.salaryRecords.amountPaise, payFrequency: schema.salaryRecords.payFrequency, effectiveFrom: schema.salaryRecords.effectiveFrom, effectiveTo: schema.salaryRecords.effectiveTo }).from(schema.salaryRecords).innerJoin(schema.employees, eq(schema.salaryRecords.employeeId, schema.employees.id)).where(isNull(schema.salaryRecords.deletedAt)).orderBy(desc(schema.salaryRecords.effectiveFrom)).limit(200);
-    return { data };
+class PayrollStubController {
+  @Get() @RequirePermission("payroll", "view") list() {
+    return comingSoon("payroll");
   }
 }
-
 @Controller("vendors")
-class VendorsController {
-  @Get() @RequirePermission("vendors", "view") async list() { return { data: await db.select().from(schema.vendors).where(isNull(schema.vendors.deletedAt)).orderBy(schema.vendors.name) }; }
-  @Post() @RequirePermission("vendors", "create") async create(@Body() body: unknown) { const input = parse(vendorInput.safeParse(body)); const [row] = await db.insert(schema.vendors).values(input).returning(); return { data: row }; }
+class VendorsStubController {
+  @Get() @RequirePermission("vendors", "view") list() {
+    return comingSoon("vendors");
+  }
 }
-
 @Controller("purchase-orders")
-class PurchaseOrdersController {
-  @Get() @RequirePermission("vendors", "view") async list() { const data = await db.select({ id: schema.purchaseOrders.id, vendorId: schema.purchaseOrders.vendorId, vendorName: schema.vendors.name, orderNumber: schema.purchaseOrders.orderNumber, totalPaise: schema.purchaseOrders.totalPaise, status: schema.purchaseOrders.status, createdAt: schema.purchaseOrders.createdAt }).from(schema.purchaseOrders).innerJoin(schema.vendors, eq(schema.purchaseOrders.vendorId, schema.vendors.id)).where(isNull(schema.purchaseOrders.deletedAt)).orderBy(desc(schema.purchaseOrders.createdAt)); return { data }; }
-  @Post() @RequirePermission("vendors", "create") async create(@Body() body: unknown) { const input = parse(purchaseInput.safeParse(body)); const [row] = await db.insert(schema.purchaseOrders).values({ ...input, status: "draft" }).returning(); return { data: row }; }
+class PurchaseOrdersStubController {
+  @Get() @RequirePermission("vendors", "view") list() {
+    return comingSoon("purchase-orders");
+  }
 }
-
 @Controller("inventory")
-class InventoryController {
-  @Get() @RequirePermission("inventory", "view") async list() { return { data: await db.select().from(schema.inventoryItems).where(isNull(schema.inventoryItems.deletedAt)).orderBy(schema.inventoryItems.name) }; }
-  @Post() @RequirePermission("inventory", "create") async create(@Body() body: unknown) { const input = parse(itemInput.safeParse(body)); const [row] = await db.insert(schema.inventoryItems).values(input).returning(); return { data: row }; }
-  @Patch(":id/quantity") @RequirePermission("inventory", "edit") async adjust(@Param("id") id: string, @Body() body: unknown) { const input = parse(z.object({ quantity: z.coerce.number().int().min(0) }).safeParse(body)); const [row] = await db.update(schema.inventoryItems).set({ quantity: input.quantity, updatedAt: new Date() }).where(eq(schema.inventoryItems.id, id)).returning(); if (!row) throw new BadRequestException("Inventory item not found."); return { data: row }; }
+class InventoryStubController {
+  @Get() @RequirePermission("inventory", "view") list() {
+    return comingSoon("inventory");
+  }
 }
-
 @Controller("quotations")
-class QuotationsController {
-  @Get() @RequirePermission("quotations", "view") async list() { const data = await db.select({ id: schema.quotations.id, clientId: schema.quotations.clientId, clientName: schema.clients.name, quoteNumber: schema.quotations.quoteNumber, expiresAt: schema.quotations.expiresAt, totalPaise: schema.quotations.totalPaise, status: schema.quotations.status, createdAt: schema.quotations.createdAt }).from(schema.quotations).innerJoin(schema.clients, eq(schema.quotations.clientId, schema.clients.id)).where(isNull(schema.quotations.deletedAt)).orderBy(desc(schema.quotations.createdAt)); return { data }; }
-  @Post() @RequirePermission("quotations", "create") async create(@Body() body: unknown) { const input = parse(quoteInput.safeParse(body)); const [row] = await db.insert(schema.quotations).values(input).returning(); return { data: row }; }
+class QuotationsStubController {
+  @Get() @RequirePermission("quotations", "view") list() {
+    return comingSoon("quotations");
+  }
 }
-
 @Controller("reports")
-class ReportsController {
-  @Get() @RequirePermission("reports", "view")
-  async summary() {
-    const [projects, tasks, clients, openInvoices, expenses, calls] = await Promise.all([
-      db.select({ count: sql<number>`count(*)::int` }).from(schema.projects).where(isNull(schema.projects.deletedAt)),
-      db.select({ open: sql<number>`count(*) filter (where ${schema.tasks.status} <> 'done')::int`, done: sql<number>`count(*) filter (where ${schema.tasks.status} = 'done')::int` }).from(schema.tasks).where(isNull(schema.tasks.deletedAt)),
-      db.select({ count: sql<number>`count(*)::int` }).from(schema.clients).where(isNull(schema.clients.deletedAt)),
-      db.select({ count: sql<number>`count(*)::int`, amountPaise: sql<number>`coalesce(sum(${schema.invoices.totalPaise} - ${schema.invoices.paidPaise}),0)::int` }).from(schema.invoices).where(and(isNull(schema.invoices.deletedAt), sql`${schema.invoices.status} not in ('paid','void')`)),
-      db.select({ amountPaise: sql<number>`coalesce(sum(${schema.expenses.amountPaise}),0)::int` }).from(schema.expenses).where(isNull(schema.expenses.deletedAt)),
-      db.select({ count: sql<number>`count(*)::int` }).from(schema.marketingActivities).where(and(gte(schema.marketingActivities.contactedAt, sql`now() - interval '30 days'`), eq(schema.marketingActivities.type, "call"))),
-    ]);
-    return { data: { projects: projects[0]?.count ?? 0, openTasks: tasks[0]?.open ?? 0, completedTasks: tasks[0]?.done ?? 0, clients: clients[0]?.count ?? 0, openInvoices: openInvoices[0]?.count ?? 0, receivablesPaise: openInvoices[0]?.amountPaise ?? 0, expensesPaise: expenses[0]?.amountPaise ?? 0, callsLast30Days: calls[0]?.count ?? 0 } };
+class ReportsStubController {
+  @Get() @RequirePermission("reports", "view") list() {
+    return comingSoon("reports");
+  }
+}
+@Controller("notifications")
+class NotificationsStubController {
+  @Get() @RequirePermission("notifications", "view") list() {
+    return comingSoon("notifications");
   }
 }
 
-@Controller("notifications")
-class NotificationsController {
-  @Get() async list(@Req() req: UserRequest) { const data = await db.select().from(schema.workNotifications).where(eq(schema.workNotifications.recipientId, req.userId)).orderBy(desc(schema.workNotifications.createdAt)).limit(100); return { data, unreadCount: data.filter((x) => !x.readAt).length }; }
-  @Patch("read") async markRead(@Req() req: UserRequest) { await db.update(schema.workNotifications).set({ readAt: new Date() }).where(and(eq(schema.workNotifications.recipientId, req.userId), isNull(schema.workNotifications.readAt))); return { data: { success: true } }; }
-}
-
-@Module({ controllers: [AttendanceController, LeaveController, PayrollController, VendorsController, PurchaseOrdersController, InventoryController, QuotationsController, ReportsController, NotificationsController] })
+@Module({
+  controllers: [
+    AttendanceStubController,
+    LeaveStubController,
+    PayrollStubController,
+    VendorsStubController,
+    PurchaseOrdersStubController,
+    InventoryStubController,
+    QuotationsStubController,
+    ReportsStubController,
+    NotificationsStubController,
+  ],
+})
 export class Phase2Module {}
