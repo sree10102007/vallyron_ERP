@@ -208,7 +208,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 
 ### Product direction & navigation
 
-- [ ] Replace ERP-first branding, navigation and roadmap with a lightweight tracking workspace centered on projects, attendance, teams and client outreach; remove or de-scope payroll, purchasing, inventory and quotation workflows.
+- [ ] Add a tracking-first workspace for projects, attendance, teams and client outreach while preserving every existing ERP feature and workflow.
 - [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
 - [ ] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
 
@@ -222,10 +222,14 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Potential clients: track prospects, outreach history, status and progress toward becoming clients.
 - [ ] Progress charts: visualize project completion, attendance trends and marketing activity.
 - [ ] Attendance: add a calendar of attendance and login days, company timezone and holiday settings, editable corrections with audit history, and clear late/remote/half-day statuses.
-- [ ] Remove leave management and its navigation/workflows; retain attendance and define a safe migration for existing leave records.
-- [ ] Reports: add date, team and project filters, exports and saved views for project progress, attendance, outreach and the client pipeline, with appropriate access checks.
-- [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments already create linked notifications.
-- [ ] Add pagination to attendance, projects and tasks, employees, prospects and clients, marketing activity and notifications as datasets grow.
+- [x] Leave: configure leave types and allowances; prevent overlapping requests; show weekday balances; notify requesters when a request is approved or declined.
+- [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
+- [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.
+- [ ] Inventory: add stock movement history, locations, low-stock thresholds, adjustments with reasons and reconciliation reports.
+- [ ] Quotations: add editable line items, discounts and taxes; generate a branded PDF; support send, accept, decline, expiry reminders and conversion to an invoice.
+- [ ] Reports: add date, team and project filters, CSV/PDF export, saved reports and access checks for project, employee, client and financial data.
+- [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments and leave decisions already create linked notifications.
+- [ ] Add pagination to attendance, leave, payroll, vendors, purchase orders, inventory, quotations, employees, projects and tasks, prospects and clients, marketing activity and notifications as datasets grow.
 
 ### Production readiness
 
@@ -233,7 +237,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
 - [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. `pnpm test` currently covers leave date and balance rules.
-- [ ] Review access controls for employee, attendance, client and marketing records before onboarding a real team.
+- [ ] Review access controls for employee, attendance, salary, client, finance and marketing records before onboarding a real team.
 
 ## Data notes
 
