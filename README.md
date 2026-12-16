@@ -208,7 +208,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 
 ### Product direction & navigation
 
-- [ ] Recenter the roadmap as a lightweight tracking app for projects, attendance, teams and client outreach; prioritize these workflows over ERP expansion.
+- [ ] Replace ERP-first product framing with a lightweight tracking workspace centered on projects, attendance, teams and client outreach; remove or de-scope ERP workflows such as payroll, purchasing, inventory and quotations.
 - [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
 - [ ] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
 
@@ -223,10 +223,6 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Progress charts: visualize project completion, attendance trends and marketing activity.
 - [ ] Attendance: add a calendar of attendance and login days, company timezone and holiday settings, editable corrections with audit history, and clear late/remote/half-day statuses.
 - [ ] Remove leave management and its navigation/workflows; retain attendance and define a safe migration for existing leave records.
-- [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
-- [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.
-- [ ] Inventory: add stock movement history, locations, low-stock thresholds, adjustments with reasons and reconciliation reports.
-- [ ] Quotations: add editable line items, discounts and taxes; generate a branded PDF; support send, accept, decline, expiry reminders and conversion to an invoice.
 - [ ] Reports: add date range and team filters, CSV/PDF export, saved reports and access checks for sensitive payroll data.
 - [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments and leave decisions already create linked notifications.
 - [ ] Add pagination and page-level search to attendance, leave, payroll, vendors, purchase orders, inventory, quotations and notifications as datasets grow. Add global search only when it can return permission-checked records and clearly name its scope.
