@@ -2,6 +2,7 @@ import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { createReadStream } from "node:fs";
 import { access, mkdir, unlink, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 function blobConfigured() {
@@ -47,7 +48,7 @@ export async function openPrivateFile(storageKey: string) {
     const { get } = await import("@vercel/blob");
     const result = await get(storageKey, { access: "private" });
     if (result?.statusCode !== 200 || !result.stream) throw new NotFoundException("File not found");
-    return Readable.fromWeb(result.stream);
+    return Readable.fromWeb(result.stream as unknown as NodeReadableStream);
   }
 
   const target = localPath(storageKey);
