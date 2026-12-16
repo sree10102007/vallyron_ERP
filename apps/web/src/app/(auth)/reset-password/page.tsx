@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 
-export default function ResetPasswordPage() {
+function ResetPasswordForm() {
   const params = useSearchParams();
   const router = useRouter();
   const token = params.get("token") ?? "";
@@ -27,9 +27,9 @@ export default function ResetPasswordPage() {
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <form onSubmit={submit} className="surface w-full max-w-md p-8">
-        <p className="text-sm font-medium text-violet-600">Account recovery</p>
+        <p className="text-sm font-medium" style={{ color: "var(--accent)" }}>Account recovery</p>
         <h1 className="mt-2 text-2xl font-semibold">Choose a new password</h1>
-        <p className="mt-2 text-sm text-slate-500">Use at least 12 characters and keep it private.</p>
+        <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>Use at least 12 characters and keep it private.</p>
         <label className="mt-6 block text-xs font-medium">
           New password
           <input
@@ -59,11 +59,20 @@ export default function ResetPasswordPage() {
         )}
         <button
           disabled={busy || !token}
-          className="mt-6 h-11 w-full rounded-lg bg-violet-600 text-sm font-medium text-white disabled:opacity-50"
+          className="mt-6 h-11 w-full rounded-xl text-sm font-medium text-white disabled:opacity-50"
+          style={{ background: "var(--accent)" }}
         >
           {busy ? "Updating…" : "Update password"}
         </button>
       </form>
     </main>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<main className="flex min-h-screen items-center justify-center p-6"><div className="surface h-80 w-full max-w-md animate-pulse" /></main>}>
+      <ResetPasswordForm />
+    </Suspense>
   );
 }

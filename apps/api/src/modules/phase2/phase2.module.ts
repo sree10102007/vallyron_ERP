@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Module, Param, Patch, Post, Req } from "@nestjs/common";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
@@ -9,7 +9,10 @@ function parse<T>(result: z.SafeParseReturnType<unknown, T>): T {
   if (!result.success) throw new BadRequestException(result.error.issues[0]?.message ?? "Invalid input");
   return result.data;
 }
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, "Enter a valid calendar date");
 const vendorInput = z.object({ name: z.string().trim().min(2).max(200), email: z.string().email().or(z.literal("")).optional(), gstin: z.string().max(15).optional(), address: z.string().max(2000).optional() });
 const itemInput = z.object({ sku: z.string().trim().min(1).max(80), name: z.string().trim().min(2).max(200), quantity: z.coerce.number().int().min(0), unitCostPaise: z.coerce.number().int().min(0) });
 const quoteInput = z.object({ clientId: z.string().uuid(), quoteNumber: z.string().trim().min(2).max(40), expiresAt: date.optional(), totalPaise: z.coerce.number().int().positive(), status: z.enum(["draft", "sent", "accepted", "declined"]).default("draft") });
@@ -59,15 +62,54 @@ class LeaveController {
   @Post() @RequirePermission("attendance", "create")
   async create(@Body() body: unknown, @Req() req: UserRequest) {
     const input = parse(leaveInput.safeParse(body)); const employee = await employeeFor(req.userId);
-    const [row] = await db.insert(schema.leaveRequests).values({ ...input, employeeId: employee.id }).returning();
-    return { data: row };
+    return db.transaction(async (tx) => {
+      // Serialize requests per employee so two concurrent submissions cannot overlap.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${employee.id}))`);
+      const [overlap] = await tx.select({ id: schema.leaveRequests.id })
+        .from(schema.leaveRequests)
+        .where(and(
+          eq(schema.leaveRequests.employeeId, employee.id),
+          inArray(schema.leaveRequests.status, ["pending", "approved"]),
+          lte(schema.leaveRequests.startDate, input.endDate),
+          gte(schema.leaveRequests.endDate, input.startDate),
+          isNull(schema.leaveRequests.deletedAt),
+        ))
+        .limit(1);
+      if (overlap) throw new BadRequestException("This request overlaps an existing pending or approved leave request.");
+      const [row] = await tx.insert(schema.leaveRequests).values({ ...input, employeeId: employee.id }).returning();
+      return { data: row };
+    });
   }
   @Patch(":id") @RequirePermission("attendance", "edit")
   async update(@Param("id") id: string, @Body() body: unknown, @Req() req: UserRequest) {
     const input = parse(statusInput.safeParse(body));
-    const [row] = await db.update(schema.leaveRequests).set({ status: input.status, approverId: req.userId, updatedAt: new Date() }).where(eq(schema.leaveRequests.id, id)).returning();
-    if (!row) throw new BadRequestException("Leave request not found.");
-    return { data: row };
+    return db.transaction(async (tx) => {
+      const [row] = await tx.update(schema.leaveRequests)
+        .set({ status: input.status, approverId: req.userId, updatedAt: new Date() })
+        .where(and(
+          eq(schema.leaveRequests.id, id),
+          eq(schema.leaveRequests.status, "pending"),
+          isNull(schema.leaveRequests.deletedAt),
+        ))
+        .returning();
+      if (!row) throw new BadRequestException("Pending leave request not found.");
+      const [employee] = await tx.select({ userId: schema.employees.userId })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, row.employeeId))
+        .limit(1);
+      if (employee?.userId) {
+        const decision = input.status === "approved" ? "approved" : "declined";
+        await tx.insert(schema.workNotifications).values({
+          recipientId: employee.userId,
+          actorId: req.userId,
+          kind: "leave_decision",
+          title: `Leave request ${decision}`,
+          body: `Your leave request from ${row.startDate} to ${row.endDate} was ${decision}.`,
+          href: "/attendance",
+        });
+      }
+      return { data: row };
+    });
   }
 }
 

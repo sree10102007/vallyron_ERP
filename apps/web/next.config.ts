@@ -1,10 +1,9 @@
 import type { NextConfig } from "next";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { config as loadDotEnv } from "dotenv";
 
 const rootEnv = path.resolve(process.cwd(), "../../.env");
-if (existsSync(rootEnv)) loadDotEnv({ path: rootEnv });
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@vallyron/shared", "@vallyron/db"],

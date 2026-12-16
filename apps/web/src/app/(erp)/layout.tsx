@@ -15,7 +15,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
         permissions: access.flatMap((x) => (x.module && x.action ? [`${x.module}:${x.action}`] : [])),
       }}
     >
-      <AppShell user={{ name: session.user.name, email: session.user.email, theme }}>{children}</AppShell>
+      <AppShell user={{ id: session.user.id, name: session.user.name, theme }}>{children}</AppShell>
     </PermissionProvider>
   );
 }

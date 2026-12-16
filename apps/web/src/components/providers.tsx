@@ -16,11 +16,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
     );
     socket.on("erp:update", (event: { module: string }) => {
       void client.invalidateQueries({ queryKey: [event.module] });
+      void client.invalidateQueries({ queryKey: ["notifications"] });
       if (event.module === "invoices" || event.module === "payments" || event.module === "expenses") {
         void client.invalidateQueries({ queryKey: ["pnl"] });
         void client.invalidateQueries({ queryKey: ["dashboard"] });
       }
       if (event.module === "settings") {
+        void client.invalidateQueries({ queryKey: ["features"] });
         void client.invalidateQueries({ queryKey: ["company-settings"] });
         void client.invalidateQueries({ queryKey: ["tax-rates"] });
       }
@@ -31,7 +33,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, [client]);
   return (
     <QueryClientProvider client={client}>
-      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
         {children}
       </ThemeProvider>
     </QueryClientProvider>

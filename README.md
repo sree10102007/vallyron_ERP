@@ -30,7 +30,7 @@ Set a different `SEED_ADMIN_PASSWORD` before seeding a production workspace. The
 - `packages/db`: PostgreSQL schema and Drizzle migrations.
 - `packages/shared`: shared Zod contracts and types.
 
-The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Redis 7+, Next.js, NestJS, Better Auth, and Turborepo. Docker Desktop is the supported local way to run PostgreSQL and Redis.
+The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Next.js, NestJS, Better Auth, and Turborepo. Redis is optional and is only needed for the background worker.
 
 ## Local setup
 
@@ -38,8 +38,8 @@ Run every command below from the repository root so pnpm and Turborepo discover 
 
 ### Prerequisites
 
-- Install Node.js 22 LTS and Git.
-- Install Docker Desktop and make sure its engine is running.
+- Install Node.js 22 LTS, Git, and PostgreSQL 17 or Docker Desktop.
+- The app and API need PostgreSQL. Redis is not required for sign-in or ordinary records.
 - Enable Corepack and activate the pinned pnpm version:
 
 ```powershell
@@ -66,11 +66,16 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 Open `.env` and replace `BETTER_AUTH_SECRET` with that value. Keep `.env` local; it is ignored by Git. The example database URL uses PostgreSQL on port `5433`; Redis uses port `6379`.
 
-Install, start services, migrate, seed, and run the app:
+Start PostgreSQL. With Docker Desktop:
+
+```powershell
+docker compose up -d postgres
+```
+
+Or start your local PostgreSQL 17+ service and make sure `.env` points to it. Then install, migrate, seed, and run the app:
 
 ```powershell
 pnpm install --frozen-lockfile
-docker compose up -d
 pnpm db:migrate
 pnpm db:seed
 pnpm dev
@@ -78,13 +83,20 @@ pnpm dev
 
 Leave that terminal open. The app is at [http://localhost:3000](http://localhost:3000), and the API health check is [http://localhost:4000/api/health](http://localhost:4000/api/health). Sign in with `administrator@vallyron.local` and the password set by `SEED_ADMIN_PASSWORD` (the development default is `vallyron`).
 
-To stop the containers, run `docker compose down` from the repo root. This preserves the database volume. To remove the local database volume and all local records, use `docker compose down -v`.
+To stop the Docker database, run `docker compose down` from the repo root. This preserves the database volume. To remove the local database volume and all local records, use `docker compose down -v`.
+
+For background email/PDF jobs, start Redis and the worker in a second terminal:
+
+```powershell
+docker compose up -d redis
+pnpm worker
+```
 
 ### Troubleshooting
 
 - **`DATABASE_URL is required` or sign-in returns an error:** confirm `.env` exists in the repository root, restart `pnpm dev` from the root, and check that Docker reports both services healthy with `docker compose ps`.
 - **PostgreSQL connection refused:** check the host port `5433` with `docker compose ps`; this repo maps container port 5432 to host port 5433.
-- **Redis connection refused:** check host port `6379` with `docker compose ps`. Login and core records can work without Redis, but background PDF and email jobs need it.
+- **Background jobs do not run:** Redis is optional for the main app. If you need background email/PDF jobs, start Redis with `docker compose up -d redis` and run `pnpm worker` in a second terminal.
 - **Seeded password is rejected:** `pnpm db:seed` is safe to rerun, but it does not reset an existing account's password. For a new local database, preserve the named Docker volume if you need its records; otherwise intentionally reset the local volume with `docker compose down -v`, then start services, migrate, and seed again.
 - **Port 3000 or 4000 is already in use:** stop the older app process before starting another copy. Avoid running `next dev` and `next build` against the same `.next` directory at the same time.
 

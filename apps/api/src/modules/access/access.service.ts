@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, gt, ilike, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { db, schema } from "@vallyron/db";
 import type { CreateRoleInput, CreateUserInput, Permission } from "@vallyron/shared";
@@ -72,51 +72,52 @@ export class AccessService {
     return { data: user };
   }
   async users(page: number, pageSize: number, search?: string) {
-    const rows = await db
-      .select({
-        id: schema.users.id,
-        name: schema.users.name,
-        email: schema.users.email,
-        status: schema.users.status,
-        createdAt: schema.users.createdAt,
-        roleId: schema.roles.id,
-        roleKey: schema.roles.key,
-        roleName: schema.roles.name,
-      })
+    const where = and(
+      isNull(schema.users.deletedAt),
+      search
+        ? or(
+            ilike(schema.users.name, `%${search}%`),
+            sql`${schema.users.id}::text ILIKE ${`%${search}%`}`,
+          )
+        : undefined,
+    );
+    const [users, [{ total }]] = await Promise.all([
+      db
+        .select({
+          id: schema.users.id,
+          name: schema.users.name,
+          status: schema.users.status,
+          createdAt: schema.users.createdAt,
+        })
       .from(schema.users)
-      .leftJoin(schema.userRoles, eq(schema.userRoles.userId, schema.users.id))
-      .leftJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId))
-      .where(
-        and(isNull(schema.users.deletedAt), search ? ilike(schema.users.name, `%${search}%`) : undefined),
-      )
-      .orderBy(desc(schema.users.createdAt));
-    const map = new Map<
-      string,
-      {
-        id: string;
-        name: string;
-        email: string;
-        status: string;
-        createdAt: Date;
-        roles: { id: string; key: string; name: string }[];
-      }
-    >();
-    for (const row of rows) {
-      const user = map.get(row.id) ?? {
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        status: row.status,
-        createdAt: row.createdAt,
-        roles: [],
-      };
-      if (row.roleId) user.roles.push({ id: row.roleId, key: row.roleKey!, name: row.roleName! });
-      map.set(row.id, user);
+        .where(where)
+        .orderBy(desc(schema.users.createdAt))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize),
+      db.select({ total: count() }).from(schema.users).where(where),
+    ]);
+    const userIds = users.map((user) => user.id);
+    const roleRows = userIds.length
+      ? await db
+          .select({
+            userId: schema.userRoles.userId,
+            id: schema.roles.id,
+            key: schema.roles.key,
+            name: schema.roles.name,
+          })
+          .from(schema.userRoles)
+          .innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId))
+          .where(inArray(schema.userRoles.userId, userIds))
+      : [];
+    const rolesByUser = new Map<string, { id: string; key: string; name: string }[]>();
+    for (const role of roleRows) {
+      const roles = rolesByUser.get(role.userId) ?? [];
+      roles.push({ id: role.id, key: role.key, name: role.name });
+      rolesByUser.set(role.userId, roles);
     }
-    const all = [...map.values()];
     return {
-      data: all.slice((page - 1) * pageSize, page * pageSize),
-      meta: { page, pageSize, total: all.length },
+      data: users.map((user) => ({ ...user, roles: rolesByUser.get(user.id) ?? [] })),
+      meta: { page, pageSize, total },
     };
   }
   async createUser(input: CreateUserInput, actorId: string) {

@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useTheme } from "next-themes";
-import { AnimatePresence, motion } from "framer-motion";
-import { Command as CommandMenu } from "cmdk";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/lib/permissions";
+import { ThemePicker } from "@/components/theme-picker";
+import type { CommandPage } from "@/components/command-palette";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -19,7 +20,6 @@ import {
   Check,
   ChevronDown,
   CircleHelp,
-  Command as CommandIcon,
   CreditCard,
   Activity,
   FolderKanban,
@@ -32,15 +32,14 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Moon,
   Plus,
   Search,
   Settings,
-  Sun,
   Users,
   Wallet,
-  X,
 } from "lucide-react";
+
+const CommandPalette = dynamic(() => import("@/components/command-palette").then((module) => module.CommandPalette), { ssr: false });
 
 const primary = [
   { label: "Home", href: "/home", icon: House, module: "dashboard", feature: "home" },
@@ -77,34 +76,56 @@ export function AppShell({
   user,
 }: {
   children: React.ReactNode;
-  user: { name: string; email: string; theme: string };
+  user: { id: string; name: string; theme: string };
 }) {
   const path = usePathname();
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const queryClient = useQueryClient();
   const access = usePermissions();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const [notice, setNotice] = useState(false);
   const [search, setSearch] = useState("");
-  const [mounted, setMounted] = useState(false);
-  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
-  const [notifications, setNotifications] = useState<{ id: string; title: string; body: string | null; href: string | null; readAt: string | null }[]>([]);
-  useEffect(() => {
-    void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/features`, { credentials: "include" })
-      .then((response) => response.json())
-      .then((result) => setFeatureFlags(Object.fromEntries((result.data ?? []).map((item: { key: string; available: boolean }) => [item.key, item.available]))));
-    void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/notifications`, { credentials: "include" })
-      .then((response) => response.json())
-      .then((result) => setNotifications(Array.isArray(result.data) ? result.data : Array.isArray(result.data?.data) ? result.data.data : []));
-  }, [path]);
-  useEffect(() => {
-    setTheme(user.theme === "light" ? "light" : "dark");
-  }, [user.theme, setTheme]);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+  const { data: featureFlags = {} } = useQuery<Record<string, boolean>>({
+    queryKey: ["features"],
+    queryFn: async () => {
+      const response = await fetch(`${api}/features`, { credentials: "include" });
+      if (!response.ok) throw new Error("Could not load workspace features");
+      const result = (await response.json()) as { data?: { key: string; available: boolean }[] };
+      return Object.fromEntries((result.data ?? []).map((item) => [item.key, item.available]));
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const { data: notifications = [] } = useQuery<
+    { id: string; title: string; body: string | null; href: string | null; readAt: string | null }[]
+  >({
+    queryKey: ["notifications"],
+    queryFn: async () => {
+      const response = await fetch(`${api}/notifications`, { credentials: "include" });
+      if (!response.ok) throw new Error("Could not load notifications");
+      const result = (await response.json()) as { data?: unknown };
+      const data = result.data;
+      const items = Array.isArray(data) ? data : (data as { data?: unknown } | undefined)?.data;
+      return Array.isArray(items) ? items : [];
+    },
+  });
+  const markNotificationsRead = async () => {
+    const readAt = new Date().toISOString();
+    queryClient.setQueryData<typeof notifications>(["notifications"], (items = []) =>
+      items.map((item) => ({ ...item, readAt })),
+    );
+    try {
+      const response = await fetch(`${api}/notifications/read`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Could not mark notifications as read");
+    } catch {
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    }
+  };
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -114,6 +135,7 @@ export function AppShell({
       if (e.key === "Escape") {
         setPalette(false);
         setMobileOpen(false);
+        setNotice(false);
       }
     };
     window.addEventListener("keydown", listener);
@@ -137,7 +159,7 @@ export function AppShell({
       ? [{ label: "Settings", href: "/settings", icon: Settings, module: "settings" }]
       : []),
   ];
-  const matches = nav.filter((item) => item.label.toLowerCase().includes(search.toLowerCase()));
+  const matches: CommandPage[] = nav.filter((item) => item.label.toLowerCase().includes(search.toLowerCase()));
   const sidebar = (
     <aside
       style={{ width: collapsed ? 76 : 248 }}
@@ -252,12 +274,14 @@ export function AppShell({
           <>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium">{user.name}</p>
-              <p className="truncate text-[10px]" style={{ color: "var(--muted)" }}>
-                {user.email}
+              <p className="truncate font-mono text-[10px]" style={{ color: "var(--muted)" }} title={`User ID: ${user.id}`}>
+                ID {user.id}
               </p>
             </div>
             <button
+            type="button"
               title="Sign out"
+            aria-label="Sign out"
               onClick={() =>
                 authClient.signOut({ fetchOptions: { onSuccess: () => window.location.assign("/login") } })
               }
@@ -274,27 +298,19 @@ export function AppShell({
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: "var(--bg)" }}>
       <div className="hidden md:block">{sidebar}</div>
-      <AnimatePresence>
-        {mobileOpen && (
-          <>
-            <motion.button
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileOpen(false)}
-              className="fixed inset-0 z-40 bg-black/30 md:hidden"
-            />
-            <motion.div
-              initial={{ x: -280 }}
-              animate={{ x: 0 }}
-              exit={{ x: -280 }}
-              className="fixed inset-y-0 left-0 z-50 bg-[var(--panel)] md:hidden"
-            >
-              {sidebar}
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      {mobileOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 z-40 bg-black/30 md:hidden"
+          />
+          <div className="fixed inset-y-0 left-0 z-50 bg-[var(--panel)] md:hidden">
+            {sidebar}
+          </div>
+        </>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           className="flex h-[62px] shrink-0 items-center gap-3 border-b px-4 sm:px-7"
@@ -318,22 +334,7 @@ export function AppShell({
             <Search size={14} />
             Quick search<span className="ml-3 rounded border px-1.5">⌘ K</span>
           </button>
-          <button
-            onClick={() => {
-              const next = theme === "dark" ? "light" : "dark";
-              setTheme(next);
-              void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/profile/theme`, {
-                method: "PATCH",
-                credentials: "include",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ theme: next }),
-              });
-            }}
-            className="rounded-lg p-2 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-            title="Toggle theme"
-          >
-            {!mounted ? <Sun size={17} /> : theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <ThemePicker userTheme={user.theme} />
           <div className="relative">
             <button
               onClick={() => setNotice(!notice)}
@@ -344,17 +345,11 @@ export function AppShell({
               <Bell size={17} />
               {notifications.some((item) => !item.readAt) && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}
             </button>
-            <AnimatePresence>
-              {notice && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="surface absolute right-0 top-11 z-30 w-[340px] overflow-hidden"
-                >
+            {notice && (
+                <div className="surface absolute right-0 top-11 z-30 w-[min(340px,calc(100vw-1rem))] overflow-hidden">
                   <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
                     <p className="text-sm font-semibold">Notifications</p>
-                    {notifications.some((item) => !item.readAt) && <button className="text-xs" style={{ color: "var(--accent)" }} onClick={() => { void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/notifications/read`, { method: "PATCH", credentials: "include" }); setNotifications((items) => items.map((item) => ({ ...item, readAt: new Date().toISOString() }))); }}>Mark all read</button>}
+                    {notifications.some((item) => !item.readAt) && <button className="text-xs" style={{ color: "var(--accent)" }} onClick={() => void markNotificationsRead()}>Mark all read</button>}
                   </div>
                   <div className="max-h-80 overflow-auto">
                     {notifications.length ? notifications.slice(0, 8).map((item) => <Link key={item.id} href={item.href ?? "/home"} onClick={() => setNotice(false)} className="block border-b px-4 py-3 last:border-0 hover:bg-black/[.025] dark:hover:bg-white/[.035]" style={{ borderColor: "var(--line)" }}>
@@ -363,98 +358,38 @@ export function AppShell({
                     </Link>) : <p className="px-4 py-8 text-center text-xs" style={{ color: "var(--muted)" }}>You’re all caught up.</p>}
                   </div>
                   <Link href="/home" onClick={() => setNotice(false)} className="block border-t px-4 py-2.5 text-center text-xs" style={{ borderColor: "var(--line)", color: "var(--accent)" }}>Open home</Link>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </div>
+            )}
           </div>
           <button
+            type="button"
             className="flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-semibold"
             style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+            title={`User ID: ${user.id}`}
+            aria-label={`Signed in as ${user.name}. User ID ${user.id}`}
           >
             {user.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}
           </button>
         </header>
         <main className="flex-1 overflow-auto">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={path}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="mx-auto w-full max-w-[1440px] p-4 sm:p-7 lg:p-9"
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <div key={path} className="mx-auto w-full max-w-[1440px] p-4 sm:p-7 lg:p-9">
+            {children}
+          </div>
         </main>
       </div>
-      <AnimatePresence>
-        {palette && (
-          <motion.div
-            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 p-4 pt-[15vh]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setPalette(false);
-            }}
-          >
-            <motion.div
-              initial={{ y: -12, scale: 0.98 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: -8, scale: 0.98 }}
-              className="surface w-full max-w-lg overflow-hidden"
-            >
-              <CommandMenu shouldFilter={false} value={search} onValueChange={setSearch} className="w-full">
-                <div className="flex items-center gap-3 border-b px-4" style={{ borderColor: "var(--line)" }}>
-                  <CommandIcon size={17} style={{ color: "var(--accent)" }} />
-                  <CommandMenu.Input
-                    autoFocus
-                    value={search}
-                    onValueChange={setSearch}
-                    placeholder="Jump to a page..."
-                    className="h-14 flex-1 bg-transparent outline-none"
-                  />
-                  <button onClick={() => setPalette(false)}>
-                    <X size={16} />
-                  </button>
-                </div>
-                <CommandMenu.List className="max-h-[55vh] overflow-auto p-2">
-                  {matches.map(({ label, href, icon: Icon }) => (
-                    <CommandMenu.Item
-                      key={href}
-                      value={label}
-                      onSelect={() => {
-                        router.push(href);
-                        setPalette(false);
-                        setSearch("");
-                      }}
-                      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 aria-selected:bg-black/5 dark:aria-selected:bg-white/5"
-                    >
-                      <Icon size={16} style={{ color: "var(--muted)" }} />
-                      <span className="flex-1">{label}</span>
-                      <span className="text-[10px]" style={{ color: "var(--muted)" }}>
-                        Open
-                      </span>
-                    </CommandMenu.Item>
-                  ))}
-                  <CommandMenu.Empty className="p-6 text-center text-sm" style={{ color: "var(--muted)" }}>
-                    No matching pages
-                  </CommandMenu.Empty>
-                </CommandMenu.List>
-                <div
-                  className="flex justify-between border-t px-4 py-2 text-[10px]"
-                  style={{ borderColor: "var(--line)", color: "var(--muted)" }}
-                >
-                  <span>Navigate to any page</span>
-                  <span>ESC to close</span>
-                </div>
-              </CommandMenu>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {palette && (
+        <CommandPalette
+          items={matches}
+          search={search}
+          onSearchChange={setSearch}
+          onClose={() => setPalette(false)}
+          onSelect={(href) => {
+            router.push(href);
+            setPalette(false);
+            setSearch("");
+          }}
+        />
+      )}
     </div>
   );
 }

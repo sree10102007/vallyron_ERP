@@ -53,9 +53,6 @@ importers:
       class-validator:
         specifier: ^0.14.2
         version: 0.14.4
-      dotenv:
-        specifier: ^16.5.0
-        version: 16.6.1
       drizzle-orm:
         specifier: ^0.44.2
         version: 0.44.7(kysely@0.29.9)(postgres@3.4.11)
@@ -138,9 +135,6 @@ importers:
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      dotenv:
-        specifier: ^16.5.0
-        version: 16.6.1
       drizzle-orm:
         specifier: ^0.44.2
         version: 0.44.7(kysely@0.29.9)(postgres@3.4.11)
@@ -214,9 +208,6 @@ importers:
       '@vallyron/shared':
         specifier: workspace:*
         version: link:../shared
-      dotenv:
-        specifier: ^16.5.0
-        version: 16.6.1
       drizzle-orm:
         specifier: ^0.44.2
         version: 0.44.7(kysely@0.29.9)(postgres@3.4.11)
@@ -2355,10 +2346,6 @@ packages:
 
   dom-helpers@5.2.1:
     resolution: {integrity: sha512-nRCa7CK3VTrM2NmGkIy4cbK7IZlgBE/PYMn55rrXefr5xXDP0LdtfPnblFDoVdcAfslJ7or6iqAUnx0CCGIWQA==}
-
-  dotenv@16.6.1:
-    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
-    engines: {node: '>=12'}
 
   drizzle-kit@0.31.11:
     resolution: {integrity: sha512-YCYqxTLIB2OCqf6w9/Vef13baBVbwQIPcbT4Y56AfO6B9ajZhDhD8Jkveg/hJvT/iuMloKD/IYYkyMMNhr7Kqg==}
@@ -5602,8 +5589,6 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.17
       csstype: 3.2.4
-
-  dotenv@16.6.1: {}
 
   drizzle-kit@0.31.11:
     dependencies:

@@ -9,7 +9,6 @@ import { usePermission } from "@/lib/permissions";
 type User = {
   id: string;
   name: string;
-  email: string;
   status: string;
   createdAt: string;
   roles: { id: string; key: string; name: string }[];
@@ -103,8 +102,8 @@ export default function UsersPage() {
           </span>
           <span className="font-medium">
             {x.getValue()}
-            <small className="mt-1 block font-normal" style={{ color: "var(--muted)" }}>
-              {x.row.original.email}
+            <small className="mt-1 block break-all font-mono text-[10px] font-normal" style={{ color: "var(--muted)" }} title={`User ID: ${x.row.original.id}`}>
+              ID {x.row.original.id}
             </small>
           </span>
         </div>
@@ -202,7 +201,7 @@ export default function UsersPage() {
             setSearch(v);
             setPage(1);
           }}
-          searchPlaceholder="Search users..."
+          searchPlaceholder="Search by name or user ID..."
           canExport={canExport}
           filters={[
             {

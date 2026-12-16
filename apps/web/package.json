@@ -6,7 +6,7 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "eslint src next.config.ts postcss.config.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,7 +20,6 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "drizzle-orm": "^0.44.2",
-    "dotenv": "^16.5.0",
     "framer-motion": "^12.18.1",
     "lucide-react": "^0.511.0",
     "next": "^15.3.3",
