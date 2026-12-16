@@ -30,15 +30,63 @@ Set a different `SEED_ADMIN_PASSWORD` before seeding a production workspace. The
 - `packages/db`: PostgreSQL schema and Drizzle migrations.
 - `packages/shared`: shared Zod contracts and types.
 
-The stack uses Node.js 22+, pnpm 10+, PostgreSQL, Better Auth, and Turborepo.
+The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Redis 7+, Next.js, NestJS, Better Auth, and Turborepo. Docker Desktop is the supported local way to run PostgreSQL and Redis.
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and set a private `BETTER_AUTH_SECRET`.
-2. Start local services with `docker compose up -d`.
-3. Install dependencies with `pnpm install`.
-4. Apply database migrations with `pnpm db:migrate`, then create the administrator with `pnpm db:seed`.
-5. Start the web app and API with `pnpm dev`.
+Run every command below from the repository root so pnpm and Turborepo discover the complete workspace. The API, web app, database migration config, and seed command automatically load the root `.env`.
+
+### Prerequisites
+
+- Install Node.js 22 LTS and Git.
+- Install Docker Desktop and make sure its engine is running.
+- Enable Corepack and activate the pinned pnpm version:
+
+```powershell
+corepack enable
+corepack prepare pnpm@10.12.1 --activate
+pnpm --version
+```
+
+The last command should print `10.12.1`.
+
+### Fresh clone to running app
+
+```powershell
+git clone https://github.com/sree10102007/vallyron_ERP.git
+Set-Location vallyron_ERP
+Copy-Item .env.example .env
+```
+
+Generate a private auth secret:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Open `.env` and replace `BETTER_AUTH_SECRET` with that value. Keep `.env` local; it is ignored by Git. The example database URL uses PostgreSQL on port `5433`; Redis uses port `6379`.
+
+Install, start services, migrate, seed, and run the app:
+
+```powershell
+pnpm install --frozen-lockfile
+docker compose up -d
+pnpm db:migrate
+pnpm db:seed
+pnpm dev
+```
+
+Leave that terminal open. The app is at [http://localhost:3000](http://localhost:3000), and the API health check is [http://localhost:4000/api/health](http://localhost:4000/api/health). Sign in with `administrator@vallyron.local` and the password set by `SEED_ADMIN_PASSWORD` (the development default is `vallyron`).
+
+To stop the containers, run `docker compose down` from the repo root. This preserves the database volume. To remove the local database volume and all local records, use `docker compose down -v`.
+
+### Troubleshooting
+
+- **`DATABASE_URL is required` or sign-in returns an error:** confirm `.env` exists in the repository root, restart `pnpm dev` from the root, and check that Docker reports both services healthy with `docker compose ps`.
+- **PostgreSQL connection refused:** check the host port `5433` with `docker compose ps`; this repo maps container port 5432 to host port 5433.
+- **Redis connection refused:** check host port `6379` with `docker compose ps`. Login and core records can work without Redis, but background PDF and email jobs need it.
+- **Seeded password is rejected:** `pnpm db:seed` is safe to rerun, but it does not reset an existing account's password. For a new local database, preserve the named Docker volume if you need its records; otherwise intentionally reset the local volume with `docker compose down -v`, then start services, migrate, and seed again.
+- **Port 3000 or 4000 is already in use:** stop the older app process before starting another copy. Avoid running `next dev` and `next build` against the same `.next` directory at the same time.
 
 The web app runs at [http://localhost:3000](http://localhost:3000); the API runs at [http://localhost:4000/api](http://localhost:4000/api).
 
@@ -65,7 +113,6 @@ These are follow-up production and workflow tasks. The listed modules already ha
 - [ ] Reports: add date range and team filters, CSV/PDF export, saved reports and access checks for sensitive payroll data.
 - [ ] Notifications: create notifications from assignments, mentions, due dates, leave decisions and project discussions; add per-user preferences and links to the originating records.
 - [ ] Add pagination and search to attendance, leave, payroll, vendors, purchase orders, inventory, quotations and notifications as datasets grow.
-- [ ] Capture Home and Projects screenshots and embed them alongside the Marketing screenshot.
 
 ### Production readiness
 

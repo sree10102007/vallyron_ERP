@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./config/load-env.js";
 import PDFDocument from "pdfkit";
 import { Worker } from "bullmq";
 import nodemailer from "nodemailer";

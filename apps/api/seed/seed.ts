@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@vallyron/db";
 import { modules, actions } from "@vallyron/shared";
