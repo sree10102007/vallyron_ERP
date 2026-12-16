@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { deletePrivateFile, writePrivateFile } from "../../common/file-storage.js";
 import { db, schema } from "@vallyron/db";
 import type { CreateExpenseInput, CreateInvoiceInput, CreatePaymentInput } from "@vallyron/shared";
 const day = (value: Date | string) => (typeof value === "string" ? value : value.toISOString().slice(0, 10));
@@ -442,10 +442,7 @@ export class FinanceService {
     const ext =
       file.mimetype === "application/pdf" ? ".pdf" : file.mimetype === "image/png" ? ".png" : ".jpg";
     const storageKey = `receipts/${randomUUID()}${ext}`;
-    const root = path.resolve(process.env.UPLOAD_DIR ?? "./storage");
-    const target = path.resolve(root, storageKey);
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, file.buffer, { flag: "wx" });
+    await writePrivateFile(storageKey, file.buffer);
     try {
       return await db.transaction(async (tx) => {
         const [asset] = await tx
@@ -481,7 +478,7 @@ export class FinanceService {
         return { data: updated };
       });
     } catch (error) {
-      await unlink(target).catch(() => undefined);
+      await deletePrivateFile(storageKey).catch(() => undefined);
       throw error;
     }
   }

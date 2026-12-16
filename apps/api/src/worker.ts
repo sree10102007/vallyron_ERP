@@ -3,17 +3,14 @@ import PDFDocument from "pdfkit";
 import { Worker } from "bullmq";
 import nodemailer from "nodemailer";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { createWriteStream } from "node:fs";
-import { mkdir, stat } from "node:fs/promises";
-import path from "node:path";
 import { db, schema } from "@vallyron/db";
 import { redis } from "./modules/jobs/queues.js";
+import { deletePrivateFile, writePrivateFile } from "./common/file-storage.js";
 
 type EmailJob = { to: string; subject: string; text: string; html?: string };
 type PdfJob =
   | { kind: "invoice"; invoiceId: string; actorId: string }
   | { kind: "pnl"; from: string; to: string; actorId: string };
-const uploadDir = path.resolve(process.env.UPLOAD_DIR ?? "./storage");
 function money(paise: number) {
   return `₹${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(paise / 100)}`;
 }
@@ -22,24 +19,28 @@ async function storePdf(
   write: (doc: PDFKit.PDFDocument) => Promise<void>,
   actorId: string,
 ) {
-  await mkdir(path.join(uploadDir, "reports"), { recursive: true });
   const storageKey = `reports/${filename}`;
-  const absolute = path.join(uploadDir, storageKey);
   const doc = new PDFDocument({ size: "A4", margin: 48 });
-  const stream = createWriteStream(absolute);
-  doc.pipe(stream);
+  const chunks: Buffer[] = [];
+  const complete = new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
   await write(doc);
   doc.end();
-  await new Promise<void>((resolve, reject) => {
-    stream.on("finish", resolve);
-    stream.on("error", reject);
-  });
-  const file = await stat(absolute);
-  const [asset] = await db
-    .insert(schema.fileAssets)
-    .values({ storageKey, filename, mimeType: "application/pdf", sizeBytes: file.size, uploadedBy: actorId })
-    .returning();
-  return asset.id;
+  const contents = await complete;
+  await writePrivateFile(storageKey, contents);
+  try {
+    const [asset] = await db
+      .insert(schema.fileAssets)
+      .values({ storageKey, filename, mimeType: "application/pdf", sizeBytes: contents.byteLength, uploadedBy: actorId })
+      .returning();
+    return asset.id;
+  } catch (error) {
+    await deletePrivateFile(storageKey).catch(() => undefined);
+    throw error;
+  }
 }
 async function makeInvoicePdf(invoiceId: string, actorId: string) {
   const [invoice] = await db.select().from(schema.invoices).where(eq(schema.invoices.id, invoiceId)).limit(1);

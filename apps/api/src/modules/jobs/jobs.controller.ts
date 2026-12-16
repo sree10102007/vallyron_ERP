@@ -9,11 +9,10 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { createReadStream } from "node:fs";
-import { resolve } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@vallyron/db";
 import { reportQueue } from "./queues.js";
+import { openPrivateFile } from "../../common/file-storage.js";
 type UserRequest = Request & { userId: string };
 @Controller()
 export class JobsController {
@@ -70,14 +69,11 @@ export class JobsController {
           error: { code: "FORBIDDEN", message: "This file belongs to another user" },
         });
     }
-    const root = resolve(process.env.UPLOAD_DIR ?? "./storage");
-    const target = resolve(root, asset.storageKey);
-    if (!target.startsWith(`${root}\\`) && !target.startsWith(`${root}/`))
-      throw new NotFoundException({ error: { code: "NOT_FOUND", message: "File not found" } });
+    const stream = await openPrivateFile(asset.storageKey);
     res.set({
       "Content-Type": asset.mimeType,
       "Content-Disposition": `attachment; filename="${asset.filename.replaceAll('"', "")}"`,
     });
-    return new StreamableFile(createReadStream(target));
+    return new StreamableFile(stream);
   }
 }

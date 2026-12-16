@@ -1,14 +1,12 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
-import dynamic from "next/dynamic";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/lib/permissions";
 import { ThemePicker } from "@/components/theme-picker";
-import type { CommandPage } from "@/components/command-palette";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -33,13 +31,10 @@ import {
   LogOut,
   Menu,
   Plus,
-  Search,
   Settings,
   Users,
   Wallet,
 } from "lucide-react";
-
-const CommandPalette = dynamic(() => import("@/components/command-palette").then((module) => module.CommandPalette), { ssr: false });
 
 const primary = [
   { label: "Home", href: "/home", icon: House, module: "dashboard", feature: "home" },
@@ -79,14 +74,11 @@ export function AppShell({
   user: { id: string; name: string; theme: string };
 }) {
   const path = usePathname();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const access = usePermissions();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [palette, setPalette] = useState(false);
   const [notice, setNotice] = useState(false);
-  const [search, setSearch] = useState("");
   const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
   const { data: featureFlags = {} } = useQuery<Record<string, boolean>>({
     queryKey: ["features"],
@@ -128,12 +120,7 @@ export function AppShell({
   };
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPalette((v) => !v);
-      }
       if (e.key === "Escape") {
-        setPalette(false);
         setMobileOpen(false);
         setNotice(false);
       }
@@ -159,7 +146,7 @@ export function AppShell({
       ? [{ label: "Settings", href: "/settings", icon: Settings, module: "settings" }]
       : []),
   ];
-  const matches: CommandPage[] = nav.filter((item) => item.label.toLowerCase().includes(search.toLowerCase()));
+
   const sidebar = (
     <aside
       style={{ width: collapsed ? 76 : 248 }}
@@ -200,19 +187,7 @@ export function AppShell({
           <ArrowRight size={15} />
         </button>
       )}
-      <button
-        onClick={() => setPalette(true)}
-        className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--bg)] px-3 py-2 text-left"
-        style={{ borderColor: "var(--line)", color: "var(--muted)" }}
-      >
-        <Search size={15} />
-        {!collapsed && (
-          <>
-            <span className="flex-1 text-xs">Search anything...</span>
-            <kbd className="rounded bg-[var(--panel)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd>
-          </>
-        )}
-      </button>
+
       <nav className="mt-5 flex-1 overflow-y-auto">
         {!collapsed && (
           <p
@@ -326,14 +301,7 @@ export function AppShell({
               {path.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ") || "Overview"}
             </span>
           </div>
-          <button
-            onClick={() => setPalette(true)}
-            className="hidden items-center gap-2 rounded-lg bg-[var(--bg)] px-3 py-2 text-xs sm:flex"
-            style={{ color: "var(--muted)" }}
-          >
-            <Search size={14} />
-            Quick search<span className="ml-3 rounded bg-[var(--panel)] px-1.5">⌘ K</span>
-          </button>
+
           <ThemePicker userTheme={user.theme} />
           <div className="relative">
             <button
@@ -377,19 +345,7 @@ export function AppShell({
           </div>
         </main>
       </div>
-      {palette && (
-        <CommandPalette
-          items={matches}
-          search={search}
-          onSearchChange={setSearch}
-          onClose={() => setPalette(false)}
-          onSelect={(href) => {
-            router.push(href);
-            setPalette(false);
-            setSearch("");
-          }}
-        />
-      )}
+
     </div>
   );
 }
