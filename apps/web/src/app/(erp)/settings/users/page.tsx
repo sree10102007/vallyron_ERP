@@ -1,13 +1,9 @@
 "use client";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Copy, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { createUserSchema, type CreateUserInput } from "@vallyron/shared";
-import type { z } from "zod";
 import { DataTable } from "@/components/data-table";
 import { usePermission } from "@/lib/permissions";
 type User = {
@@ -19,14 +15,15 @@ type User = {
   roles: { id: string; key: string; name: string }[];
 };
 type Page = { data: User[]; meta: { total: number } };
-type Role = { id: string; key: string; name: string };
+type InviteLink = { name: string; email: string; url: string; expiresAt: string };
 const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 const helper = createColumnHelper<User>();
 export default function UsersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const [credentials, setCredentials] = useState("");
+  const [inviteLink, setInviteLink] = useState<InviteLink | null>(null);
+  const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState("");
   const qc = useQueryClient();
   const canCreate = usePermission("users", "create"),
@@ -42,35 +39,22 @@ export default function UsersPage() {
       return (await r.json()) as Page;
     },
   });
-  const roles = useQuery({
-    queryKey: ["roles"],
-    queryFn: async () => {
-      const r = await fetch(`${api}/roles`, { credentials: "include" });
-      if (!r.ok) throw Error();
-      return ((await r.json()) as { data: Role[] }).data.filter((x) => x.key !== "super_admin");
-    },
-  });
-  const form = useForm<z.input<typeof createUserSchema>, unknown, CreateUserInput>({
-    resolver: zodResolver(createUserSchema),
-    defaultValues: { name: "", email: "", roleId: "" },
-  });
   const create = useMutation({
-    mutationFn: async (v: CreateUserInput) => {
-      const r = await fetch(`${api}/users`, {
+    mutationFn: async (input: { name: string; email: string }) => {
+      const r = await fetch(`${api}/invitations`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
+        body: JSON.stringify(input),
       });
       const json = await r.json();
       if (!r.ok) throw Error(json.error?.message ?? "Could not invite user");
-      return json as { data: { initialPassword: string } };
+      return json as { data: InviteLink };
     },
     onSuccess: (r) => {
       setOpen(false);
-      setCredentials(r.data.initialPassword);
-      form.reset();
-      void qc.invalidateQueries({ queryKey: ["users"] });
+      setInviteLink(r.data);
+      setCopied(false);
     },
     onError: (e) => setToast(e.message),
   });
@@ -127,7 +111,7 @@ export default function UsersPage() {
       ),
     }),
     helper.accessor("roles", {
-      header: "Role",
+      header: "Access",
       cell: (x) => (
         <div className="flex gap-1">
           {x.getValue().map((r) => (
@@ -169,28 +153,16 @@ export default function UsersPage() {
     helper.display({
       id: "actions",
       header: "",
-      cell: (x) => {
-        if (!canEdit) return null;
-        if (x.row.original.status === "invited")
-          return (
-            <button
-              onClick={() => status.mutate({ id: x.row.original.id, next: "active" })}
-              className="text-[11px] text-emerald-600"
-            >
-              Activate
-            </button>
-          );
-        return (
-          x.row.original.status !== "disabled" && (
-            <button
-              onClick={() => status.mutate({ id: x.row.original.id, next: "disabled" })}
-              className="text-[11px] text-rose-500"
-            >
-              Disable
-            </button>
-          )
-        );
-      },
+      cell: (x) =>
+        canEdit &&
+        x.row.original.status !== "disabled" && (
+          <button
+            onClick={() => status.mutate({ id: x.row.original.id, next: "disabled" })}
+            className="text-[11px] text-rose-500"
+          >
+            Disable
+          </button>
+        ),
     }),
   ];
   return (
@@ -199,9 +171,9 @@ export default function UsersPage() {
         <p className="mb-2 text-xs" style={{ color: "var(--muted)" }}>
           Settings / Access
         </p>
-        <h1 className="text-[28px] font-semibold tracking-tight">Users</h1>
+        <h1 className="text-[28px] font-semibold tracking-tight">Teammates</h1>
         <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          Invite teammates and manage workspace access.
+          Invite people into one shared workspace with the same team access.
         </p>
       </div>
       <div className="mb-4 flex justify-end">
@@ -212,7 +184,7 @@ export default function UsersPage() {
             style={{ background: "var(--accent)" }}
           >
             <Plus size={15} />
-            Invite user
+            Invite teammate
           </button>
         )}
       </div>
@@ -253,7 +225,7 @@ export default function UsersPage() {
             }}
           >
             <motion.form
-              onSubmit={form.handleSubmit((v) => create.mutate(v))}
+              onSubmit={(e) => { e.preventDefault(); const values = new FormData(e.currentTarget); create.mutate({ name: String(values.get("name") ?? ""), email: String(values.get("email") ?? "") }); }}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
@@ -273,7 +245,10 @@ export default function UsersPage() {
               <label className="mt-5 block text-xs font-medium">
                 Name
                 <input
-                  {...form.register("name")}
+                  name="name"
+                  required
+                  minLength={2}
+                  maxLength={150}
                   className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
                   style={{ borderColor: "var(--line)" }}
                 />
@@ -282,29 +257,15 @@ export default function UsersPage() {
                 Work email
                 <input
                   type="email"
-                  {...form.register("email")}
+                  name="email"
+                  required
+                  maxLength={254}
                   className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
                   style={{ borderColor: "var(--line)" }}
                 />
               </label>
-              <label className="mt-4 block text-xs font-medium">
-                Role
-                <select
-                  {...form.register("roleId")}
-                  className="mt-2 h-10 w-full rounded-lg border bg-[var(--panel)] px-3 text-xs"
-                  style={{ borderColor: "var(--line)" }}
-                >
-                  <option value="">Choose role</option>
-                  {roles.data?.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <p className="mt-3 text-[10px] leading-5" style={{ color: "var(--muted)" }}>
-                A one-time password will appear after creating the account. Share it privately; the teammate
-                can use Forgot password after signing in.
+                This one-time link expires in seven days. New teammates join with the same shared project and client access as everyone else.
               </p>
               {create.isError && <p className="mt-3 text-xs text-rose-600">{create.error.message}</p>}
               <div className="mt-6 flex justify-end gap-2">
@@ -321,7 +282,7 @@ export default function UsersPage() {
                   className="rounded-lg px-3 py-2 text-xs text-white"
                   style={{ background: "var(--accent)" }}
                 >
-                  {create.isPending ? "Creating…" : "Create account"}
+                  {create.isPending ? "Creating link…" : "Create invite link"}
                 </button>
               </div>
             </motion.form>
@@ -329,7 +290,7 @@ export default function UsersPage() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {credentials && (
+        {inviteLink && (
           <motion.div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
             initial={{ opacity: 0 }}
@@ -339,24 +300,24 @@ export default function UsersPage() {
             <motion.div className="surface w-full max-w-md p-6">
               <div className="flex items-center gap-2 text-emerald-700">
                 <Check size={18} />
-                <h2 className="font-semibold">Account created</h2>
+                <h2 className="font-semibold">Invite link ready</h2>
               </div>
               <p className="mt-2 text-xs leading-5" style={{ color: "var(--muted)" }}>
                 Copy the one-time password and share it with the teammate privately. It won’t be shown again.
               </p>
               <div className="mt-4 flex gap-2">
-                <code className="flex-1 rounded-lg bg-[var(--bg)] p-3 text-xs">{credentials}</code>
+                <code className="flex-1 break-all rounded-lg bg-[var(--bg)] p-3 text-xs">{inviteLink.url}</code>
                 <button
-                  onClick={() => navigator.clipboard.writeText(credentials)}
+                  onClick={async () => { await navigator.clipboard.writeText(inviteLink.url); setCopied(true); }}
                   className="rounded-lg border px-3"
                   style={{ borderColor: "var(--line)" }}
-                  title="Copy password"
+                  title="Copy invite link"
                 >
-                  <Copy size={15} />
+                  {copied ? <Check size={15}/> : <Copy size={15} />}
                 </button>
               </div>
               <button
-                onClick={() => setCredentials("")}
+                onClick={() => setInviteLink(null)}
                 className="mt-5 w-full rounded-lg px-3 py-2 text-xs text-white"
                 style={{ background: "var(--accent)" }}
               >

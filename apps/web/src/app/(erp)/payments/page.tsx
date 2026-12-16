@@ -5,7 +5,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { createPaymentSchema, type CreatePaymentInput } from "@vallyron/shared";
 import type { z } from "zod";
 import { DataTable } from "@/components/data-table";
@@ -16,7 +16,6 @@ type Payment = {
   clientName: string;
   receivedAt: string;
   amountPaise: number;
-  allocatedPaise: number;
   method: string;
   reference: string | null;
 };
@@ -41,14 +40,13 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState("");
-  const [allocationInvoiceId, setAllocationInvoiceId] = useState("");
   const qc = useQueryClient();
   const canCreate = usePermission("payments", "create"),
     canExport = usePermission("payments", "export");
   const list = useQuery({
     queryKey: ["payments", page, search],
     queryFn: async () => {
-      const r = await fetch(`${api}/payments?page=${page}&pageSize=20&search=${encodeURIComponent(search)}`, { credentials: "include" });
+      const r = await fetch(`${api}/payments?page=${page}&pageSize=20`, { credentials: "include" });
       if (!r.ok) throw Error();
       return (await r.json()) as Page;
     },
@@ -80,9 +78,6 @@ export default function PaymentsPage() {
       allocations: [],
     },
   });
-  const allocationFields = useFieldArray({ control: form.control, name: "allocations" });
-  const allocations = form.watch("allocations") ?? [];
-  const allocatedPaise = allocations.reduce((sum, allocation) => sum + (allocation.amountPaise || 0), 0);
   const save = useMutation({
     mutationFn: async (v: CreatePaymentInput) => {
       const r = await fetch(`${api}/payments`, {
@@ -98,7 +93,6 @@ export default function PaymentsPage() {
       setOpen(false);
       form.reset();
       setClientId("");
-      setAllocationInvoiceId("");
       void qc.invalidateQueries({ queryKey: ["payments"] });
       void qc.invalidateQueries({ queryKey: ["invoices"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -128,10 +122,6 @@ export default function PaymentsPage() {
     helper.accessor("amountPaise", {
       header: "Amount",
       cell: (x) => <span className="font-semibold">{inr(x.getValue())}</span>,
-    }),
-    helper.accessor("allocatedPaise", {
-      header: "Allocated / balance",
-      cell: (x) => <span>{inr(x.getValue())} / {inr(x.row.original.amountPaise - x.getValue())}</span>,
     }),
   ];
   return (
@@ -221,7 +211,6 @@ export default function PaymentsPage() {
                     {...form.register("clientId")}
                     onChange={(e) => {
                       setClientId(e.target.value);
-                      setAllocationInvoiceId("");
                       form.setValue("clientId", e.target.value);
                       form.setValue("allocations", []);
                     }}
@@ -239,12 +228,10 @@ export default function PaymentsPage() {
                 <label className="block text-xs font-medium">
                   Invoice (optional)
                   <select
-                    value={allocationInvoiceId}
+                    value={form.watch("allocations")?.[0]?.invoiceId ?? ""}
                     onChange={(e) => {
-                      setAllocationInvoiceId(e.target.value);
                       const inv = invoices.data?.find((x) => x.id === e.target.value);
-                      if (inv && !allocations.some((allocation) => allocation.invoiceId === inv.id))
-                        allocationFields.append({ invoiceId: inv.id, amountPaise: 0 });
+                      form.setValue("allocations", inv ? [{ invoiceId: inv.id, amountPaise: 0 }] : []);
                     }}
                     className="mt-2 h-10 w-full rounded-lg border bg-[var(--panel)] px-3 text-xs"
                     style={{ borderColor: "var(--line)" }}
@@ -261,13 +248,6 @@ export default function PaymentsPage() {
                       ))}
                   </select>
                 </label>
-                {allocations.slice(1).map((allocation, index) => (
-                  <label key={allocation.invoiceId} className="block text-xs font-medium">
-                    Additional allocation ({invoices.data?.find((invoice) => invoice.id === allocation.invoiceId)?.invoiceNumber})
-                    <div className="mt-2 flex gap-2"><input type="number" min="0" step="0.01" value={(allocation.amountPaise / 100) || ""} onChange={(event) => form.setValue(`allocations.${index + 1}.amountPaise`, Math.round(Number(event.target.value) * 100))} className="h-10 flex-1 rounded-lg border px-3 text-xs" style={{ borderColor: "var(--line)" }}/><button type="button" onClick={() => allocationFields.remove(index + 1)} className="text-xs text-rose-600">Remove</button></div>
-                  </label>
-                ))}
-                {allocations.length > 0 && <p className="text-[11px]" style={{ color: allocatedPaise > (form.watch("amountPaise") || 0) ? "#dc2626" : "var(--muted)" }}>Allocated {inr(allocatedPaise)} · Available {inr(Math.max(0, (form.watch("amountPaise") || 0) - allocatedPaise))}</p>}
                 <label className="block text-xs font-medium">
                   Received date
                   <input
@@ -295,9 +275,14 @@ export default function PaymentsPage() {
                       type="number"
                       min="0"
                       step="0.01"
-                      value={((form.watch("allocations")?.[0]?.amountPaise ?? 0) / 100) || ""}
+                      value={(form.watch("allocations")?.[0]?.amountPaise ?? 0 / 100) || ""}
                       onChange={(e) =>
-                        form.setValue("allocations.0.amountPaise", Math.round(Number(e.target.value) * 100))
+                        form.setValue("allocations", [
+                          {
+                            ...form.watch("allocations")?.[0]!,
+                            amountPaise: Math.round(Number(e.target.value) * 100),
+                          },
+                        ])
                       }
                       className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
                       style={{ borderColor: "var(--line)" }}
@@ -355,7 +340,7 @@ export default function PaymentsPage() {
                     Cancel
                   </button>
                   <button
-                    disabled={save.isPending || allocatedPaise > (form.watch("amountPaise") || 0)}
+                    disabled={save.isPending}
                     className="rounded-lg px-4 py-2 text-xs text-white"
                     style={{ background: "var(--accent)" }}
                   >

@@ -5,7 +5,6 @@ import nodemailer from "nodemailer";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { createWriteStream } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { db, schema } from "@vallyron/db";
 import { redis } from "./modules/jobs/queues.js";
@@ -22,13 +21,12 @@ async function storePdf(
   filename: string,
   write: (doc: PDFKit.PDFDocument) => Promise<void>,
   actorId: string,
-  access: { module: "invoices"; resourceId: string } | { module: "reports" },
 ) {
   await mkdir(path.join(uploadDir, "reports"), { recursive: true });
-  const storageKey = `reports/${randomUUID()}-${filename}`;
+  const storageKey = `reports/${filename}`;
   const absolute = path.join(uploadDir, storageKey);
   const doc = new PDFDocument({ size: "A4", margin: 48 });
-  const stream = createWriteStream(absolute, { flags: "wx" });
+  const stream = createWriteStream(absolute);
   doc.pipe(stream);
   await write(doc);
   doc.end();
@@ -39,15 +37,7 @@ async function storePdf(
   const file = await stat(absolute);
   const [asset] = await db
     .insert(schema.fileAssets)
-    .values({
-      storageKey,
-      filename,
-      mimeType: "application/pdf",
-      sizeBytes: file.size,
-      uploadedBy: actorId,
-      accessModule: access.module,
-      accessResourceId: "resourceId" in access ? access.resourceId : null,
-    })
+    .values({ storageKey, filename, mimeType: "application/pdf", sizeBytes: file.size, uploadedBy: actorId })
     .returning();
   return asset.id;
 }
@@ -165,7 +155,6 @@ async function makeInvoicePdf(invoiceId: string, actorId: string) {
       doc.moveDown(4).fontSize(9).fillColor("#8990a0").text("Thank you for your business.");
     },
     actorId,
-    { module: "invoices", resourceId: invoice.id },
   );
 }
 async function makePnlPdf(from: string, to: string, actorId: string) {
@@ -240,7 +229,6 @@ async function makePnlPdf(from: string, to: string, actorId: string) {
         .text("Prepared from issued invoices and approved expenses in Vallyron ERP.");
     },
     actorId,
-    { module: "reports" },
   );
 }
 

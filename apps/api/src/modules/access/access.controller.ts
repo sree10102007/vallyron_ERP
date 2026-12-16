@@ -20,14 +20,25 @@ import {
   updateUserRolesSchema,
 } from "@vallyron/shared";
 import type { Request } from "express";
-import { RequirePermission } from "../../common/access.guard.js";
+import { z } from "zod";
+import { Public, RequirePermission } from "../../common/access.guard.js";
 import { AccessService } from "./access.service.js";
 type UserRequest = Request & { userId: string };
 @Controller()
 export class AccessController {
   constructor(@Inject(AccessService) private readonly access: AccessService) {}
-  @Get("profile/session") session(@Req() req: UserRequest) {
-    return { data: { userId: req.userId } };
+  @Post("invitations") @RequirePermission("users", "create") createInvitation(
+    @Body() body: unknown,
+    @Req() req: UserRequest,
+  ) {
+    const input = z.object({ name: z.string().trim().min(2).max(150), email: z.string().trim().email().max(254) }).parse(body);
+    return this.access.createInvitation(input, req.userId);
+  }
+  @Get("invitations/:token") @Public() invitation(@Param("token") token: string) {
+    return this.access.invitation(token);
+  }
+  @Post("invitations/:token/accept") acceptInvitation(@Param("token") token: string, @Req() req: UserRequest) {
+    return this.access.acceptInvitation(token, req.userId);
   }
   @Patch("profile/theme") updateTheme(@Body() body: unknown, @Req() req: UserRequest) {
     const theme = (body as { theme?: unknown })?.theme;

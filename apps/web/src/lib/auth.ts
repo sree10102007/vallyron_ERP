@@ -1,27 +1,7 @@
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import nodemailer from "nodemailer";
-import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@vallyron/db";
-
-async function requireActiveUser(userId: string) {
-  const [user] = await db
-    .select({ id: schema.users.id })
-    .from(schema.users)
-    .where(
-      and(
-        eq(schema.users.id, userId),
-        eq(schema.users.status, "active"),
-        isNull(schema.users.deletedAt),
-      ),
-    )
-    .limit(1);
-  if (!user)
-    throw new APIError("FORBIDDEN", {
-      message: "This account is not active",
-    });
-}
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -36,18 +16,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   advanced: { database: { generateId: "uuid" } },
-  databaseHooks: {
-    session: {
-      create: {
-        before: async (session) => {
-          await requireActiveUser(session.userId);
-          return { data: session };
-        },
-      },
-    },
-  },
-  // Accounts are created by the API invitation workflow; the public auth route must not register users.
-  emailAndPassword: { enabled: true, disableSignUp: true, requireEmailVerification: false },
+  emailAndPassword: { enabled: true, requireEmailVerification: false },
   sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
     const host = process.env.SMTP_HOST;
     if (!host) {

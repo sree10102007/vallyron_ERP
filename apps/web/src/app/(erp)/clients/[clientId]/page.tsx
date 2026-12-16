@@ -128,7 +128,7 @@ export default function ClientProfilePage() {
   });
   async function downloadFile(assetId: string, filename: string) {
     const response = await fetch(`${api}/files/${assetId}`, { credentials: "include" });
-    if (!response.ok) throw new Error("You do not have permission to download this file");
+    if (!response.ok) throw new Error("Only the uploader or a Super Admin can download this file");
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;

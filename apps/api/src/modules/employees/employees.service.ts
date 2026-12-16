@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@vallyron/db";
 import type { CreateEmployeeInput } from "@vallyron/shared";
 import type { CreateSalaryRecordInput } from "@vallyron/shared";
@@ -10,24 +10,6 @@ import type { CreateDepartmentInput, CreateDesignationInput } from "@vallyron/sh
 
 @Injectable()
 export class EmployeesService {
-  private async validateAssignments(
-    tx: Pick<typeof db, "select">,
-    departmentId: string | undefined | null,
-    designationId: string | undefined | null,
-  ) {
-    if (departmentId) {
-      const [department] = await tx.select({ id: schema.departments.id }).from(schema.departments)
-        .where(and(eq(schema.departments.id, departmentId), isNull(schema.departments.deletedAt))).limit(1);
-      if (!department) throw new BadRequestException({ error: { code: "INVALID_DEPARTMENT", message: "Choose an active department" } });
-    }
-    if (designationId) {
-      const [designation] = await tx.select({ departmentId: schema.designations.departmentId }).from(schema.designations)
-        .where(and(eq(schema.designations.id, designationId), isNull(schema.designations.deletedAt))).limit(1);
-      if (!designation) throw new BadRequestException({ error: { code: "INVALID_DESIGNATION", message: "Choose an active designation" } });
-      if (designation.departmentId && designation.departmentId !== departmentId)
-        throw new BadRequestException({ error: { code: "INVALID_DESIGNATION", message: "The designation belongs to a different department" } });
-    }
-  }
   async createDepartment(input: CreateDepartmentInput, actorId: string) {
     const [row] = await db
       .insert(schema.departments)
@@ -105,14 +87,7 @@ export class EmployeesService {
   async list(page: number, pageSize: number, search?: string) {
     const condition = and(
       isNull(schema.employees.deletedAt),
-      search
-        ? or(
-            ilike(schema.employees.firstName, `%${search}%`),
-            ilike(schema.employees.lastName, `%${search}%`),
-            ilike(schema.employees.employeeCode, `%${search}%`),
-            ilike(schema.employees.email, `%${search}%`),
-          )
-        : undefined,
+      search ? ilike(schema.employees.firstName, `%${search}%`) : undefined,
     );
     const [data, count] = await Promise.all([
       db
@@ -338,7 +313,6 @@ export class EmployeesService {
   }
   async create(input: CreateEmployeeInput, actorId: string) {
     return db.transaction(async (tx) => {
-      await this.validateAssignments(tx, input.departmentId, input.designationId);
       const [row] = await tx
         .insert(schema.employees)
         .values({
@@ -378,7 +352,6 @@ export class EmployeesService {
         .limit(1);
       if (!before)
         throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Employee not found" } });
-      await this.validateAssignments(tx, input.departmentId ?? before.departmentId, input.designationId ?? before.designationId);
       const values = {
         ...input,
         startDate: input.startDate?.toISOString().slice(0, 10),

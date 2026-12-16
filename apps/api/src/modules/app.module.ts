@@ -11,7 +11,7 @@ import { JobsModule } from "./jobs/jobs.module.js";
 import { RealtimeInterceptor } from "../common/realtime.interceptor.js";
 import { ApiExceptionFilter } from "../common/api-exception.filter.js";
 import { Phase2Module } from "./phase2/phase2.module.js";
-import { ProjectsModule } from "./projects/projects.module.js";
+import { WorkModule } from "./work/work.module.js";
 
 @Controller("health")
 class HealthController {
@@ -31,8 +31,8 @@ class HealthController {
     AccessModule,
     SettingsModule,
     JobsModule,
-    ProjectsModule,
     Phase2Module,
+    WorkModule,
   ],
   controllers: [HealthController],
   providers: [

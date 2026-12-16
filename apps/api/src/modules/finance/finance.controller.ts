@@ -8,7 +8,6 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
-  Patch,
   Query,
   Req,
   UploadedFile,
@@ -19,8 +18,6 @@ import {
   createExpenseSchema,
   createInvoiceSchema,
   createPaymentSchema,
-  updateExpenseSchema,
-  updateInvoiceSchema,
   paginationSchema,
 } from "@vallyron/shared";
 import type { Request } from "express";
@@ -46,13 +43,6 @@ export class FinanceController {
     @Req() req: UserRequest,
   ) {
     return this.finance.createInvoice(createInvoiceSchema.parse(body), req.userId);
-  }
-  @Patch("invoices/:id") @RequirePermission("invoices", "edit") updateInvoice(
-    @Param("id", ParseUUIDPipe) id: string,
-    @Body() body: unknown,
-    @Req() req: UserRequest,
-  ) {
-    return this.finance.updateDraftInvoice(id, updateInvoiceSchema.parse(body), req.userId);
   }
   @Post("invoices/:id/pdf") @RequirePermission("invoices", "export") async invoicePdf(
     @Param("id", ParseUUIDPipe) id: string,
@@ -117,13 +107,6 @@ export class FinanceController {
     @Req() req: UserRequest,
   ) {
     return this.finance.createExpense(createExpenseSchema.parse(body), req.userId);
-  }
-  @Patch("expenses/:id") @RequirePermission("expenses", "edit") updateExpense(
-    @Param("id", ParseUUIDPipe) id: string,
-    @Body() body: unknown,
-    @Req() req: UserRequest,
-  ) {
-    return this.finance.updateExpense(id, updateExpenseSchema.parse(body), req.userId);
   }
   @Post("expenses/:id/receipt")
   @RequirePermission("expenses", "edit")

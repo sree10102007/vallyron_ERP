@@ -9,7 +9,7 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { fromNodeHeaders } from "better-auth/node";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Request } from "express";
 import { db, schema } from "@vallyron/db";
 import { auth } from "../modules/auth/auth.js";
@@ -32,21 +32,6 @@ export class AccessGuard implements CanActivate {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
     if (!session)
       throw new UnauthorizedException({ error: { code: "UNAUTHENTICATED", message: "Sign in to continue" } });
-    const [user] = await db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(
-        and(
-          eq(schema.users.id, session.user.id),
-          eq(schema.users.status, "active"),
-          isNull(schema.users.deletedAt),
-        ),
-      )
-      .limit(1);
-    if (!user)
-      throw new UnauthorizedException({
-        error: { code: "ACCOUNT_INACTIVE", message: "This account is no longer active" },
-      });
     req.userId = session.user.id;
     const rule = this.reflector.getAllAndOverride<Rule>(PERMISSION, [
       context.getHandler(),

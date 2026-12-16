@@ -79,13 +79,7 @@ export const createEmployeeSchema = z.object({
 });
 export const createInvoiceLineSchema = z.object({
   description: z.string().trim().min(1).max(500),
-  quantity: z.number().positive().refine(
-    (value) => {
-      const milli = value * 1000;
-      return Number.isSafeInteger(Math.round(milli)) && Math.abs(milli - Math.round(milli)) < 0.0000001;
-    },
-    "Quantity supports at most three decimal places",
-  ),
+  quantity: z.number().positive(),
   unitPricePaise: moneyPaiseSchema,
   discountPaise: moneyPaiseSchema.default(0),
   taxRateBps: z.number().int().min(0).max(10000).default(0),
@@ -98,7 +92,6 @@ export const createInvoiceSchema = z.object({
   discountPaise: moneyPaiseSchema.default(0),
   lines: z.array(createInvoiceLineSchema).min(1),
 });
-export const updateInvoiceSchema = createInvoiceSchema;
 export const createPaymentSchema = z.object({
   clientId: idSchema,
   receivedAt: z.coerce.date(),
@@ -117,7 +110,6 @@ export const createExpenseSchema = z.object({
   amountPaise: z.number().int().positive(),
   taxPaise: moneyPaiseSchema.default(0),
 });
-export const updateExpenseSchema = createExpenseSchema;
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(2).max(200),
   address: z.string().trim().max(1000).optional(),
@@ -163,38 +155,6 @@ export const createDesignationSchema = z.object({
   name: z.string().trim().min(2).max(120),
   departmentId: idSchema.optional(),
 });
-const optionalDateSchema = z.preprocess((value) => (value === "" ? undefined : value), z.coerce.date().optional());
-const projectFieldsSchema = z.object({
-  clientId: idSchema.optional(),
-  name: z.string().trim().min(2).max(200),
-  status: z.string().trim().min(1).max(30).optional(),
-  budgetPaise: moneyPaiseSchema.default(0),
-  startDate: optionalDateSchema,
-  endDate: optionalDateSchema,
-});
-export const createProjectSchema = projectFieldsSchema
-  .refine(
-    (value) => !value.startDate || !value.endDate || value.startDate <= value.endDate,
-    "Project end date must not be before its start date",
-  );
-export const updateProjectSchema = projectFieldsSchema.partial();
-export const createTaskSchema = z.object({
-  projectId: idSchema,
-  assigneeId: idSchema.optional(),
-  title: z.string().trim().min(2).max(200),
-  status: z.string().trim().min(1).max(30).optional(),
-  dueDate: optionalDateSchema,
-});
-export const updateTaskSchema = createTaskSchema.partial();
-export const projectListQuerySchema = paginationSchema.extend({
-  status: z.string().trim().min(1).max(30).optional(),
-  clientId: idSchema.optional(),
-});
-export const taskListQuerySchema = paginationSchema.extend({
-  status: z.string().trim().min(1).max(30).optional(),
-  projectId: idSchema.optional(),
-  assigneeId: idSchema.optional(),
-});
 export const dateRangeSchema = z
   .object({ from: z.coerce.date(), to: z.coerce.date() })
   .refine((v) => v.from <= v.to, "Start date must be before end date");
@@ -207,10 +167,8 @@ export type CreateClientContactInput = z.infer<typeof createClientContactSchema>
 export type CreateClientNoteInput = z.infer<typeof createClientNoteSchema>;
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
-export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
-export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
 export type CreateTaxRateInput = z.infer<typeof createTaxRateSchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
@@ -218,9 +176,5 @@ export type CreateRoleInput = z.infer<typeof createRoleSchema>;
 export type CreateSalaryRecordInput = z.infer<typeof createSalaryRecordSchema>;
 export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
 export type CreateDesignationInput = z.infer<typeof createDesignationSchema>;
-export type CreateProjectInput = z.infer<typeof createProjectSchema>;
-export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
-export type CreateTaskInput = z.infer<typeof createTaskSchema>;
-export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type ApiSuccess<T> = { data: T; meta?: { page: number; pageSize: number; total: number } };
 export type ApiError = { error: { code: string; message: string; details?: unknown } };
