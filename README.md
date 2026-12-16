@@ -34,7 +34,7 @@ The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Next.js, NestJS, Better
 
 ## Local setup
 
-Run every command below from the repository root so pnpm and Turborepo discover the complete workspace. The API, web app, database migration config, and seed command automatically load the root `.env`.
+Run every command below from the repository root so pnpm and Turborepo discover the complete workspace. One root `.env` is shared by the API, web app, database migration config, and seed command; per-app env files are not needed.
 
 ### Prerequisites
 
@@ -55,7 +55,7 @@ The last command should print `10.12.1`.
 ```powershell
 git clone https://github.com/sree10102007/vallyron_ERP.git
 Set-Location vallyron_ERP
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Generate a private auth secret:
@@ -92,6 +92,19 @@ docker compose up -d redis
 pnpm worker
 ```
 
+### Checks
+
+Run these from the repository root after installing dependencies:
+
+```powershell
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
+`pnpm build` uses the web app's `.next` directory. Stop `pnpm dev` before building, then restart it to return to development mode.
+
 ### Troubleshooting
 
 - **`DATABASE_URL is required` or sign-in returns an error:** confirm `.env` exists in the repository root, restart `pnpm dev` from the root, and check that Docker reports both services healthy with `docker compose ps`.
@@ -106,24 +119,28 @@ The web app runs at [http://localhost:3000](http://localhost:3000); the API runs
 
 The live app is available locally at `http://localhost:3000`.
 
-### Marketing workspace
+## Product visuals
 
-![Vallyron marketing workspace](docs/screenshots/marketing.jpg)
+The visuals below are scalable SVG illustrations of the product direction and shared workflows. They contain no workspace records or personal data.
+
+![Illustrated Vallyron workspace overview](docs/screenshots/workspace-overview.svg)
+
+![Connected people, client, purchasing, notification and reporting workflows](docs/screenshots/connected-workflows.svg)
 
 ## TODOs
 
-These are follow-up production and workflow tasks. The listed modules already have a usable first pass; the remaining work below records what a future developer should implement and verify.
+These are follow-up production and workflow tasks. Completed items are checked; unchecked items are still open and should not be treated as available product behavior.
 
 ### Product workflows
 
 - [ ] Attendance: add company timezone and holiday settings, editable attendance corrections with audit history, and clear late/remote/half-day statuses.
-- [ ] Leave: let workspace admins configure leave types and allowances; prevent overlapping requests; show allowance balances; notify the requester when a request is approved or declined.
+- [x] Leave: configure leave types and allowances; prevent overlapping requests; show weekday balances; notify requesters when a request is approved or declined.
 - [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
 - [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.
 - [ ] Inventory: add stock movement history, locations, low-stock thresholds, adjustments with reasons and reconciliation reports.
 - [ ] Quotations: add editable line items, discounts and taxes; generate a branded PDF; support send, accept, decline, expiry reminders and conversion to an invoice.
 - [ ] Reports: add date range and team filters, CSV/PDF export, saved reports and access checks for sensitive payroll data.
-- [ ] Notifications: create notifications from assignments, mentions, due dates, leave decisions and project discussions; add per-user preferences and links to the originating records.
+- [ ] Notifications: add reminders for mentions, due dates and project discussions, plus per-user preferences. Task assignments and leave decisions already create linked notifications.
 - [ ] Add pagination and search to attendance, leave, payroll, vendors, purchase orders, inventory, quotations and notifications as datasets grow.
 
 ### Production readiness
@@ -131,7 +148,7 @@ These are follow-up production and workflow tasks. The listed modules already ha
 - [ ] Configure production email delivery and verify employee invitation links end to end.
 - [ ] Deploy PostgreSQL, Redis and private persistent upload storage; test backups and restore.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
-- [ ] Add automated API and browser tests for authorization, CRUD workflows, validation, empty states and failure recovery.
+- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. `pnpm test` currently covers leave date and balance rules.
 - [ ] Review employee, salary, client and finance data access policies before onboarding a real team.
 
 ## Data notes

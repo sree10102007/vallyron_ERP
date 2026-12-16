@@ -163,7 +163,7 @@ export function AppShell({
   const sidebar = (
     <aside
       style={{ width: collapsed ? 76 : 248 }}
-      className="flex h-full shrink-0 flex-col border-r p-3 transition-[width] duration-200"
+      className="flex h-full shrink-0 flex-col p-3 transition-[width] duration-200"
     >
       <div className="flex h-12 items-center gap-3 px-2">
         <div className="flex h-9 w-11 items-center justify-center rounded-lg bg-[#090909] px-1.5">
@@ -202,14 +202,14 @@ export function AppShell({
       )}
       <button
         onClick={() => setPalette(true)}
-        className="mt-4 flex items-center gap-2 rounded-lg border px-3 py-2 text-left"
+        className="mt-4 flex items-center gap-2 rounded-lg bg-[var(--bg)] px-3 py-2 text-left"
         style={{ borderColor: "var(--line)", color: "var(--muted)" }}
       >
         <Search size={15} />
         {!collapsed && (
           <>
             <span className="flex-1 text-xs">Search anything...</span>
-            <kbd className="rounded border px-1.5 py-0.5 text-[10px]">Ctrl K</kbd>
+            <kbd className="rounded bg-[var(--panel)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd>
           </>
         )}
       </button>
@@ -313,8 +313,8 @@ export function AppShell({
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header
-          className="flex h-[62px] shrink-0 items-center gap-3 border-b px-4 sm:px-7"
-          style={{ borderColor: "var(--line)", background: "var(--panel)" }}
+          className="flex h-[62px] shrink-0 items-center gap-3 px-4 shadow-[0_1px_12px_rgba(48,40,32,.035)] sm:px-7"
+          style={{ background: "var(--panel)" }}
         >
           <button className="md:hidden" onClick={() => setMobileOpen(true)}>
             <Menu size={19} />
@@ -328,11 +328,11 @@ export function AppShell({
           </div>
           <button
             onClick={() => setPalette(true)}
-            className="hidden items-center gap-2 rounded-lg border px-3 py-2 text-xs sm:flex"
-            style={{ borderColor: "var(--line)", color: "var(--muted)" }}
+            className="hidden items-center gap-2 rounded-lg bg-[var(--bg)] px-3 py-2 text-xs sm:flex"
+            style={{ color: "var(--muted)" }}
           >
             <Search size={14} />
-            Quick search<span className="ml-3 rounded border px-1.5">⌘ K</span>
+            Quick search<span className="ml-3 rounded bg-[var(--panel)] px-1.5">⌘ K</span>
           </button>
           <ThemePicker userTheme={user.theme} />
           <div className="relative">

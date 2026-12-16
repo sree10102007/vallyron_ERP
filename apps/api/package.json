@@ -2,13 +2,15 @@
   "name": "@vallyron/api",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsc -p tsconfig.build.json",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
     "start": "node dist/main.js",
     "worker": "tsx watch src/worker.ts",
     "seed": "tsx seed/seed.ts",
-    "lint": "eslint src seed",
+    "lint": "eslint src test seed",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

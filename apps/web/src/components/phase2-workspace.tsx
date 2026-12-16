@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, Check, Clock3, ClipboardList, Package, Plus, RefreshCw } from "lucide-react";
+import { Bell, CalendarDays, Check, Clock3, ClipboardList, Package, Plus, RefreshCw } from "lucide-react";
 import { usePermission } from "@/lib/permissions";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 type Row = Record<string, any>;
 const titles: Record<string, string> = { attendance: "Attendance & leave", payroll: "Payroll", vendors: "Vendors & purchasing", inventory: "Inventory & assets", quotations: "Quotations", reports: "Reports center", notifications: "Notifications" };
-const descriptions: Record<string, string> = { attendance: "Keep attendance and leave requests visible to the team.", payroll: "Review the current salary records on file for each employee.", vendors: "Keep supplier details and purchasing records together.", inventory: "Track equipment and stock quantities in one place.", quotations: "Prepare and track client quotes before they become invoices.", reports: "A live snapshot of delivery, clients, cash and outreach.", notifications: "Updates that need your attention, collected in one place." };
-const field = "h-10 w-full rounded-lg border bg-transparent px-3 text-sm outline-none focus:border-[var(--accent)]";
+const field = "h-10 w-full rounded-lg bg-[var(--bg)] px-3 text-sm outline-none";
 const primary = "inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 text-sm font-medium text-white disabled:opacity-50";
 const secondary = "inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--panel)] px-3.5 text-sm font-medium shadow-sm";
 const card = "surface rounded-xl p-4 sm:p-5";
@@ -26,7 +25,7 @@ function Metric({ label, value, note }: { label: string; value: string | number;
   return <div className={card}><p className="text-xs" style={muted}>{label}</p><p className="mt-2 text-2xl font-semibold tracking-tight">{value}</p>{note && <p className="mt-1 text-xs" style={muted}>{note}</p>}</div>;
 }
 function Rows({ rows, columns }: { rows: Row[]; columns: [string, string, (row: Row) => React.ReactNode][] }) {
-  if (!rows.length) return <div className="py-10 text-center text-sm" style={muted}>Nothing here yet. New records will show up here.</div>;
+  if (!rows.length) return <div className="flex flex-col items-center gap-2 py-8 text-center" style={muted}><span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: "var(--bg)", color: "var(--accent)" }}><ClipboardList size={17}/></span><span className="text-xs">Nothing yet</span></div>;
   return <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead><tr className="border-b text-xs" style={{ color: "var(--muted)", borderColor: "var(--line)" }}>{columns.map(([key, label]) => <th key={key} className="px-3 py-2.5 font-medium">{label}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.id ?? row.employeeId ?? row.quoteNumber} className="border-b last:border-0" style={{ borderColor: "var(--line)" }}>{columns.map(([key, , render]) => <td key={key} className="px-3 py-3">{render(row)}</td>)}</tr>)}</tbody></table></div>;
 }
 function Form({ title, children, onSubmit, busy }: { title: string; children: React.ReactNode; onSubmit: (form: HTMLFormElement) => Promise<void>; busy: boolean }) {
@@ -39,6 +38,7 @@ function Input({ label, name, type = "text", required = false, step }: { label: 
 export function Phase2Workspace({ module }: { module: string }) {
   const [data, setData] = useState<Row>({}); const [clients, setClients] = useState<Row[]>([]); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const canReviewLeave = usePermission("attendance", "edit");
+  const canManageLeaveTypes = usePermission("settings", "edit");
   const refresh = useCallback(async () => {
     const path = module === "vendors" ? "/vendors" : `/${module}`;
     const result = await call(path); setData(result);
@@ -58,7 +58,20 @@ export function Phase2Workspace({ module }: { module: string }) {
   async function act(path: string, method = "POST", body?: unknown) {
     setBusy(true); setError(""); try { await call(path, { method, body: body ? JSON.stringify(body) : undefined }); window.dispatchEvent(new Event("erp:update")); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Could not complete the action."); } finally { setBusy(false); }
   }
-  const items: Row[] = data.data ?? [];
+  async function updateLeaveAllowance(leaveTypeId: string, form: HTMLFormElement) {
+    const annualAllowance = Number(new FormData(form).get("annualAllowance"));
+    setBusy(true); setError("");
+    try {
+      await call(`/leave-types/${leaveTypeId}`, { method: "PATCH", body: JSON.stringify({ annualAllowance }) });
+      window.dispatchEvent(new Event("erp:update"));
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update the leave allowance.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const items: Row[] = Array.isArray(data.data) ? data.data : [];
   const leaveColumns: [string, string, (row: Row) => React.ReactNode][] = [
     ["person", "Team member", (row) => row.employeeName],
     ["type", "Type", (row) => row.leaveType],
@@ -73,6 +86,7 @@ export function Phase2Workspace({ module }: { module: string }) {
       </div>
     ) : "—"]);
   }
+  const leaveBalances = data.balances ?? [];
   const todayRecord = items.find((row) => row.employeeId === data.employeeId && row.workDate === data.today);
   const todayLabel = data.today
     ? new Date(`${data.today}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })
@@ -81,7 +95,7 @@ export function Phase2Workspace({ module }: { module: string }) {
     ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : "—";
   return <main className="mx-auto max-w-6xl px-4 py-8 sm:px-7">
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-[26px] font-semibold tracking-tight">{titles[module] ?? "Workspace"}</h1><p className="mt-1.5 hidden text-sm sm:block" style={muted}>{descriptions[module]}</p></div><button type="button" className={secondary} aria-label="Refresh attendance data" onClick={() => void refresh().catch((e: Error) => setError(e.message))}><RefreshCw size={15}/> Refresh</button></div>
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><h1 className="text-[26px] font-semibold tracking-tight">{titles[module] ?? "Workspace"}</h1><button type="button" className={secondary} aria-label={`Refresh ${titles[module] ?? "workspace"} data`} onClick={() => void refresh().catch((e: Error) => setError(e.message))}><RefreshCw size={15}/> Refresh</button></div>
     {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
 
     {module === "attendance" && <>
@@ -98,6 +112,26 @@ export function Phase2Workspace({ module }: { module: string }) {
       </section>
       <section className={`${card} mb-5`}><h2 className="mb-3 text-sm font-semibold">Recent attendance</h2><Rows rows={items} columns={[["person","Team member",r=>r.employeeName],["date","Date",r=>r.workDate],["in","Check in",r=>r.checkIn?new Date(r.checkIn).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):"—"],["out","Check out",r=>r.checkOut?new Date(r.checkOut).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):"—"],["status","Status",r=>human(r.status)]]}/></section>
       <Form title="Request time off" busy={busy} onSubmit={(form)=>submit("/leave-requests",form)}><label className="text-xs font-medium">Leave type<select name="leaveTypeId" required className={`${field} mt-1.5`}><option value="">Choose a type</option>{(data.types ?? []).map((t: Row)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label><Input label="From" name="startDate" type="date" required/><Input label="To" name="endDate" type="date" required/></Form>
+      <section className={`${card} mb-5`}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div><h2 className="text-sm font-semibold">{data.balanceYear ?? new Date().getFullYear()} leave balance</h2><p className="mt-1 text-xs" style={muted}>Weekdays used; public holidays are not configured yet.</p></div>
+          <CalendarDays size={18} style={{ color: "var(--accent)" }}/>
+        </div>
+        {leaveBalances.length ? <div className="grid gap-3 sm:grid-cols-2">{leaveBalances.map((balance: Row) => {
+          const progress = balance.allowance > 0 ? Math.min(100, (balance.used / balance.allowance) * 100) : 0;
+          return <div key={balance.leaveTypeId} className="rounded-xl p-3" style={{ background: "var(--bg)" }}>
+            <div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium">{balance.name}</p><span className="shrink-0 text-xs" style={muted}>{balance.remaining} left</span></div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full" style={{ background: "var(--line)" }}><div className="h-full rounded-full" style={{ width: `${progress}%`, background: "var(--accent)" }}/></div>
+            <p className="mt-2 text-[11px]" style={muted}>{balance.used} of {balance.allowance} days used</p>
+            {canManageLeaveTypes && <form className="mt-3 flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void updateLeaveAllowance(balance.leaveTypeId, event.currentTarget); }}>
+              <label className="sr-only" htmlFor={`allowance-${balance.leaveTypeId}`}>Annual allowance for {balance.name}</label>
+              <input id={`allowance-${balance.leaveTypeId}`} name="annualAllowance" type="number" min="0" max="260" defaultValue={balance.allowance} required className="h-9 w-24 rounded-lg bg-[var(--panel)] px-2 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"/>
+              <button type="submit" disabled={busy} className="h-9 rounded-lg px-3 text-xs font-medium disabled:opacity-50" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>Update</button>
+            </form>}
+          </div>;
+        })}</div> : <p className="rounded-xl p-4 text-sm" style={{ background: "var(--bg)", color: "var(--muted)" }}>No leave types are configured.</p>}
+      </section>
+      {canManageLeaveTypes && <Form title="Add a leave type" busy={busy} onSubmit={(form)=>submit("/leave-types",form)}><Input label="Name" name="name" required/><Input label="Annual allowance (days)" name="annualAllowance" type="number" step="1" required/></Form>}
       <section className={card}><h2 className="mb-3 text-sm font-semibold">Leave requests</h2><Rows rows={data.requests ?? []} columns={leaveColumns}/></section>
     </>}
 

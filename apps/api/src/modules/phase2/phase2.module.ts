@@ -1,23 +1,26 @@
 import { BadRequestException, Body, Controller, Get, Module, Param, Patch, Post, Req } from "@nestjs/common";
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
+import { businessDaysInclusive, leaveDateRangeSchema, leaveDateSchema } from "./leave-rules.js";
 
 type UserRequest = { userId: string };
 function parse<T>(result: z.SafeParseReturnType<unknown, T>): T {
   if (!result.success) throw new BadRequestException(result.error.issues[0]?.message ?? "Invalid input");
   return result.data;
 }
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}, "Enter a valid calendar date");
+const date = leaveDateSchema;
 const vendorInput = z.object({ name: z.string().trim().min(2).max(200), email: z.string().email().or(z.literal("")).optional(), gstin: z.string().max(15).optional(), address: z.string().max(2000).optional() });
 const itemInput = z.object({ sku: z.string().trim().min(1).max(80), name: z.string().trim().min(2).max(200), quantity: z.coerce.number().int().min(0), unitCostPaise: z.coerce.number().int().min(0) });
 const quoteInput = z.object({ clientId: z.string().uuid(), quoteNumber: z.string().trim().min(2).max(40), expiresAt: date.optional(), totalPaise: z.coerce.number().int().positive(), status: z.enum(["draft", "sent", "accepted", "declined"]).default("draft") });
-const leaveInput = z.object({ leaveTypeId: z.string().uuid(), startDate: date, endDate: date }).refine((x) => x.startDate <= x.endDate, "End date must be on or after start date");
+const leaveInput = z.object({ leaveTypeId: z.string().uuid() }).and(leaveDateRangeSchema);
 const statusInput = z.object({ status: z.enum(["approved", "rejected"]) });
+const leaveTypeInput = z.object({
+  name: z.string().trim().min(2).max(100),
+  annualAllowance: z.coerce.number().int().min(0).max(260),
+});
+const leaveTypeUpdateInput = leaveTypeInput.partial().refine((value) => Object.keys(value).length > 0, "Provide a name or annual allowance");
 const purchaseInput = z.object({ vendorId: z.string().uuid(), orderNumber: z.string().trim().min(2).max(40), totalPaise: z.coerce.number().int().positive() });
 
 async function employeeFor(userId: string) {
@@ -52,12 +55,35 @@ class AttendanceController {
 @Controller("leave-requests")
 class LeaveController {
   @Get() @RequirePermission("attendance", "view")
-  async list() {
-    const [types, requests] = await Promise.all([
+  async list(@Req() req: UserRequest) {
+    const employee = await employeeFor(req.userId);
+    const year = new Date().getUTCFullYear();
+    const yearStart = `${year}-01-01`;
+    const yearEnd = `${year}-12-31`;
+    const [types, requests, approved] = await Promise.all([
       db.select().from(schema.leaveTypes).where(isNull(schema.leaveTypes.deletedAt)).orderBy(schema.leaveTypes.name),
       db.select({ id: schema.leaveRequests.id, employeeId: schema.leaveRequests.employeeId, employeeName: sql<string>`concat(${schema.employees.firstName}, ' ', ${schema.employees.lastName})`, leaveTypeId: schema.leaveRequests.leaveTypeId, leaveType: schema.leaveTypes.name, startDate: schema.leaveRequests.startDate, endDate: schema.leaveRequests.endDate, status: schema.leaveRequests.status, createdAt: schema.leaveRequests.createdAt }).from(schema.leaveRequests).innerJoin(schema.employees, eq(schema.leaveRequests.employeeId, schema.employees.id)).innerJoin(schema.leaveTypes, eq(schema.leaveRequests.leaveTypeId, schema.leaveTypes.id)).where(isNull(schema.leaveRequests.deletedAt)).orderBy(desc(schema.leaveRequests.createdAt)).limit(100),
+      db.select({ leaveTypeId: schema.leaveRequests.leaveTypeId, startDate: schema.leaveRequests.startDate, endDate: schema.leaveRequests.endDate })
+        .from(schema.leaveRequests)
+        .where(and(
+          eq(schema.leaveRequests.employeeId, employee.id),
+          eq(schema.leaveRequests.status, "approved"),
+          lte(schema.leaveRequests.startDate, yearEnd),
+          gte(schema.leaveRequests.endDate, yearStart),
+          isNull(schema.leaveRequests.deletedAt),
+        )),
     ]);
-    return { data: requests, types };
+    const used = new Map<string, number>();
+    for (const request of approved) {
+      const start = request.startDate < yearStart ? yearStart : request.startDate;
+      const end = request.endDate > yearEnd ? yearEnd : request.endDate;
+      used.set(request.leaveTypeId, (used.get(request.leaveTypeId) ?? 0) + businessDaysInclusive(start, end));
+    }
+    const balances = types.map((type) => {
+      const usedDays = used.get(type.id) ?? 0;
+      return { leaveTypeId: type.id, name: type.name, allowance: type.annualAllowance, used: usedDays, remaining: Math.max(0, type.annualAllowance - usedDays) };
+    });
+    return { data: requests, types, balances, balanceYear: year };
   }
   @Post() @RequirePermission("attendance", "create")
   async create(@Body() body: unknown, @Req() req: UserRequest) {
@@ -108,6 +134,49 @@ class LeaveController {
           href: "/attendance",
         });
       }
+      return { data: row };
+    });
+  }
+}
+
+@Controller("leave-types")
+class LeaveTypesController {
+  @Post() @RequirePermission("settings", "edit")
+  async create(@Body() body: unknown, @Req() req: UserRequest) {
+    const input = parse(leaveTypeInput.safeParse(body));
+    const [duplicate] = await db.select({ id: schema.leaveTypes.id })
+      .from(schema.leaveTypes)
+      .where(and(ilike(schema.leaveTypes.name, input.name), isNull(schema.leaveTypes.deletedAt)))
+      .limit(1);
+    if (duplicate) throw new BadRequestException("A leave type with that name already exists.");
+    return db.transaction(async (tx) => {
+      const [row] = await tx.insert(schema.leaveTypes).values(input).returning();
+      await tx.insert(schema.auditLogs).values({
+        actorId: req.userId, module: "attendance", action: "create", recordId: row!.id,
+        summary: `Created leave type ${row!.name}`, after: row!,
+      });
+      return { data: row };
+    });
+  }
+
+  @Patch(":id") @RequirePermission("settings", "edit")
+  async update(@Param("id") id: string, @Body() body: unknown, @Req() req: UserRequest) {
+    const input = parse(leaveTypeUpdateInput.safeParse(body));
+    const [before] = await db.select().from(schema.leaveTypes)
+      .where(and(eq(schema.leaveTypes.id, id), isNull(schema.leaveTypes.deletedAt))).limit(1);
+    if (!before) throw new BadRequestException("Leave type not found.");
+    if (input.name) {
+      const [duplicate] = await db.select({ id: schema.leaveTypes.id }).from(schema.leaveTypes)
+        .where(and(ilike(schema.leaveTypes.name, input.name), ne(schema.leaveTypes.id, id), isNull(schema.leaveTypes.deletedAt))).limit(1);
+      if (duplicate) throw new BadRequestException("A leave type with that name already exists.");
+    }
+    return db.transaction(async (tx) => {
+      const [row] = await tx.update(schema.leaveTypes).set({ ...input, updatedAt: new Date() })
+        .where(and(eq(schema.leaveTypes.id, id), isNull(schema.leaveTypes.deletedAt))).returning();
+      await tx.insert(schema.auditLogs).values({
+        actorId: req.userId, module: "attendance", action: "edit", recordId: id,
+        summary: `Updated leave type ${row!.name}`, before, after: row!,
+      });
       return { data: row };
     });
   }
@@ -169,5 +238,5 @@ class NotificationsController {
   @Patch("read") async markRead(@Req() req: UserRequest) { await db.update(schema.workNotifications).set({ readAt: new Date() }).where(and(eq(schema.workNotifications.recipientId, req.userId), isNull(schema.workNotifications.readAt))); return { data: { success: true } }; }
 }
 
-@Module({ controllers: [AttendanceController, LeaveController, PayrollController, VendorsController, PurchaseOrdersController, InventoryController, QuotationsController, ReportsController, NotificationsController] })
+@Module({ controllers: [AttendanceController, LeaveController, LeaveTypesController, PayrollController, VendorsController, PurchaseOrdersController, InventoryController, QuotationsController, ReportsController, NotificationsController] })
 export class Phase2Module {}

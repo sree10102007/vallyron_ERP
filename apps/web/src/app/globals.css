@@ -46,6 +46,7 @@ input {
 }
 button {
   cursor: pointer;
+  border: 0;
 }
 .surface {
   background: var(--panel);
@@ -55,8 +56,27 @@ button {
 .dark .surface {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
 }
+form:not(.surface) {
+  border: 0;
+}
 input, select, textarea {
   color: var(--text);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+select,
+textarea {
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--bg);
+  box-shadow: none;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 input::placeholder, textarea::placeholder {
   color: var(--muted);
