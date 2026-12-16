@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -79,7 +80,7 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState(false);
-  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+  const api = API_BASE_URL;
   const { data: featureFlags = {} } = useQuery<Record<string, boolean>>({
     queryKey: ["features"],
     queryFn: async () => {

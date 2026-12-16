@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
@@ -11,7 +12,7 @@ import { usePermission } from "@/lib/permissions";
 
 type Month = { id: string; month: string; income: number; expense: number; profit: number };
 type Result = { revenuePaise: number; expensesPaise: number; netProfitPaise: number; monthly: Month[] };
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 const money = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(
     paise / 100,

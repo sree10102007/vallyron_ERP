@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -91,7 +92,7 @@ export default function DashboardPage() {
     queryKey: ["dashboard", dates],
     queryFn: async () => {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"}/dashboard/overview?from=${dates.from}&to=${dates.to}`,
+        `${API_BASE_URL}/dashboard/overview?from=${dates.from}&to=${dates.to}`,
         { credentials: "include" },
       );
       if (!response.ok) throw new Error("Could not load dashboard data");

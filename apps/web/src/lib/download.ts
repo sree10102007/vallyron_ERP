@@ -1,5 +1,6 @@
+import { API_BASE_URL } from "@/lib/api-url";
 export async function downloadQueuedPdf(path: string, body: unknown, filename: string) {
-  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+  const api = API_BASE_URL;
   const started = await fetch(`${api}${path}`, {
     method: "POST",
     credentials: "include",

@@ -1,10 +1,11 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 type Invite = { name: string; email: string; expiresAt: string };
 
 export default function JoinWorkspacePage() {

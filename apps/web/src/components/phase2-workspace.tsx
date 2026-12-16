@@ -1,10 +1,11 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 
 import { useCallback, useEffect, useState } from "react";
 import { Bell, CalendarDays, Check, Clock3, ClipboardList, Package, Plus, RefreshCw } from "lucide-react";
 import { usePermission } from "@/lib/permissions";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const API = API_BASE_URL;
 type Row = Record<string, any>;
 const titles: Record<string, string> = { attendance: "Attendance & leave", payroll: "Payroll", vendors: "Vendors & purchasing", inventory: "Inventory & assets", quotations: "Quotations", reports: "Reports center", notifications: "Notifications" };
 const field = "h-10 w-full rounded-lg bg-[var(--bg)] px-3 text-sm outline-none";

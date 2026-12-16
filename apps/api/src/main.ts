@@ -20,6 +20,6 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup("api/docs", app, SwaggerModule.createDocument(app, docs));
   initializeRealtime(app.getHttpServer(), process.env.WEB_URL ?? "http://localhost:3000");
-  await app.listen(Number(process.env.PORT ?? 4000));
+  await app.listen(Number(process.env.PORT ?? 4000), "0.0.0.0");
 }
 void bootstrap();

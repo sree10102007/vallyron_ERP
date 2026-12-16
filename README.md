@@ -44,52 +44,61 @@ For a fresh local development database, `pnpm db:seed` creates one administrator
 
 Set a different `SEED_ADMIN_PASSWORD` before seeding a production workspace. The local default is for development only; change it before exposing the app to a network.
 
-## Vercel deployment
+## Managed platform deployment
 
-The repository is a pnpm monorepo. Create two Vercel projects connected to the same Git repository:
+The project runs on platforms that support either Docker containers or Node.js 22 processes. Build and run the web app, API, and background worker as separate services from the repository workspace. The web app handles sign-in and forwards browser requests through `/backend-api/*` to the API, so the browser uses one origin and session cookies work without cross-origin configuration.
 
-1. **Web** — Root Directory `apps/web`, Next.js framework.
-2. **API** — Root Directory `apps/api`, NestJS framework; Vercel detects `src/main.ts` automatically.
+### Services and commands
 
-For both projects, verify **Include source files outside of the Root Directory in the Build Step** is enabled so the workspace packages under `packages/` are available. Keep Vercel's detected install and build commands unless its build output identifies a concrete issue. Do not set a root `vercel.json` that overrides framework detection.
+Use the repository root as the build context so workspace packages are available. Install once per build with `pnpm install --frozen-lockfile`.
 
-### Production configuration
-
-Provision a managed PostgreSQL database and a Redis service reachable from Vercel and the worker host. Apply migrations from a trusted release runner before serving traffic; do not run migrations in each app build. Set the following Vercel environment variables for Preview and Production as appropriate:
-
-| Variable | Web project | API project | Purpose |
+| Service | Build command | Start command | Exposure |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | Yes | Yes | Same PostgreSQL database for web authentication and API records. |
-| `BETTER_AUTH_SECRET` | Yes | Yes | Same long, random secret in both projects. |
-| `BETTER_AUTH_URL` | Yes | Yes | Canonical HTTPS web URL used by Better Auth. |
-| `WEB_URL` | Yes | Yes | Canonical HTTPS web URL for trusted origins and API CORS. |
-| `NEXT_PUBLIC_AUTH_URL` | Yes | — | Canonical HTTPS web URL used by the browser auth client. |
-| `NEXT_PUBLIC_API_URL` | Yes | — | Canonical HTTPS API URL ending in `/api`. Redeploy after changing it because it is embedded at build time. |
-| `REDIS_URL` | — | Yes | Redis connection for the API queues; also configure it on the worker host. |
-| `BLOB_STORE_ID` | — | Connected store | Connect a private Blob store to the API project; Vercel supplies its store ID and OIDC auth. |
-| `BLOB_READ_WRITE_TOKEN` | — | Worker host | Private Blob token for a worker running outside Vercel. Keep it secret. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Yes | Worker host | Mail delivery for invites, password reset, and queued messages. |
+| Web | `pnpm --filter @vallyron/web build` | `pnpm --filter @vallyron/web start` | Public HTTPS entry point. |
+| API | `pnpm --filter @vallyron/api build` | `pnpm --filter @vallyron/api start` | Private service reachable from Web. |
+| Worker | `pnpm --filter @vallyron/api build` | `pnpm --filter @vallyron/api start:worker` | Private background process. |
 
-Use production values in Vercel's environment settings, not in Git or the local `.env.example`. Keep Preview secrets and databases separate from Production where possible. Do not expose the sample seed credentials to a public deployment.
+Use PostgreSQL 17+ and Redis 7+ services reachable from the API and worker. The web app also needs the same `DATABASE_URL` because it owns authentication. Run `pnpm db:migrate` once for each release before starting new app code. Run `pnpm db:seed` once for a new workspace, with a unique `SEED_ADMIN_EMAIL` and strong `SEED_ADMIN_PASSWORD`; do not use the local development defaults in production.
 
-### Required production services and known limits
+### Runtime configuration
 
-- **Database:** Vercel no longer offers its former standalone Postgres product; connect a supported Postgres provider from the Vercel Marketplace or use another managed Postgres service. Point both projects at the same database and run `pnpm db:migrate` once for each release before routing users to it.
-- **Administrator:** After the first migration, run `pnpm db:seed` once with a unique, strong `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`; keep those values out of the public app and unset them after seeding. The seed command is a release operation, not a Vercel build step.
-- **Queued work:** The API creates BullMQ queues and expects Redis. Build the API and its workspace dependencies with `pnpm --filter "@vallyron/api..." build`, then run `pnpm --filter @vallyron/api start:worker` on a persistent Node service with the same database and Redis, plus SMTP settings. Vercel Functions do not keep a worker process running between requests.
-- **Uploaded files:** Employee documents, client files, receipts, and generated PDFs use local storage in development and a private Vercel Blob store in Vercel. Connect a private Blob store to the API project before enabling uploads; the API rejects file operations if Vercel storage is missing instead of writing to temporary function disk. A worker outside Vercel needs a private `BLOB_READ_WRITE_TOKEN`. Migrate existing local files before moving a live workspace. Never use public storage for HR, finance, or client documents.
-- **Realtime:** The API currently keeps Socket.IO room state in memory. Vercel supports WebSockets with Fluid Compute, but multiple function instances need shared pub/sub coordination for reliable cross-instance updates. Configure and verify that coordination before relying on realtime in production.
+Set these variables in the relevant service environments. Keep real secrets in the host's secret settings, never in Git.
 
-### Release sequence
+| Variable | Services | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Web, API, worker, release commands | Shared PostgreSQL connection. |
+| `BETTER_AUTH_SECRET` | Web and API | Same random secret, at least 32 characters. |
+| `BETTER_AUTH_URL` | Web and API | Canonical public HTTPS URL for the web app. |
+| `WEB_URL` | API | Canonical web origin for trusted requests. |
+| `API_SERVER_URL` | Web | Reachable API origin, without `/api`; the web proxy adds that path. Prefer a private service address when available. |
+| `REDIS_URL` | API and worker | Shared Redis connection for queued email and PDF jobs. |
+| `UPLOAD_DIR` | API and worker | Same private, persistent shared directory for uploads and generated files. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Web and worker | Mail delivery for password resets, invitations, and queued messages. |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | One-time seed command | Credentials for the first administrator only. |
 
-1. Create the database, Redis, SMTP account, private Vercel Blob store, and persistent worker service.
-2. Connect the Git repository to the two Vercel projects above and configure each environment.
-3. Run the database migrations and seed the first administrator from a trusted runner.
-4. Deploy Preview, verify sign-in, API health at `/api/health`, invitation/reset email, queue processing, private file upload/download, permissions, and narrow-screen behavior.
-5. Promote to Production only after the realtime coordination limit above has been addressed and backups have been restored successfully in a rehearsal.
+Expose only the web service to users. The API must be reachable by the web service at `API_SERVER_URL`; the worker must share the API's database, Redis, and upload directory. Platforms with ephemeral disks need a persistent private volume for `UPLOAD_DIR`. For multiple API/worker instances, mount storage that is shared across those instances. Realtime Socket.IO updates are optional and remain off unless a public `NEXT_PUBLIC_SOCKET_URL` is set when building the web app.
 
-References: [Vercel monorepos](https://vercel.com/docs/monorepos), [NestJS on Vercel](https://vercel.com/kb/guide/ship-a-nestjs-app-on-vercel), [Vercel Postgres options](https://vercel.com/docs/postgres), [private Vercel Blob](https://vercel.com/docs/vercel-blob/private-storage), [Vercel WebSockets](https://vercel.com/docs/frameworks/backend#websockets), [Vercel environment variables](https://vercel.com/docs/environment-variables).
+### Container deployment
 
+The repository includes a multi-stage [Dockerfile](Dockerfile) and a self-hosted [Compose stack](compose.deploy.yaml). Compose starts PostgreSQL, Redis, web, API, worker, and a persistent uploads volume. It publishes only the web port; configure the host's HTTPS ingress to forward to it.
+
+1. Install Docker Engine with Compose, clone the repository, and copy `.env.deploy.example` to `.env.deploy`.
+2. Replace all example credentials. Set `DATABASE_URL` to the Compose `postgres` service, generate a strong `BETTER_AUTH_SECRET`, and use the public HTTPS URL for both `BETTER_AUTH_URL` and `WEB_URL`.
+3. Start the data services, migrate the schema, and seed the initial administrator once:
+
+```sh
+docker compose --env-file .env.deploy -f compose.deploy.yaml up -d postgres redis
+docker compose --profile release --env-file .env.deploy -f compose.deploy.yaml run --build --rm migrate
+docker compose --profile release --env-file .env.deploy -f compose.deploy.yaml run --build --rm seed
+```
+
+4. Build and start the app services:
+
+```sh
+docker compose --env-file .env.deploy -f compose.deploy.yaml up --build -d
+```
+
+The web app is available on port `3000` by default; set `WEB_PORT` if needed. Check service health with `docker compose --env-file .env.deploy -f compose.deploy.yaml ps`. Back up PostgreSQL and the uploads volume. For other container hosts, build the `web`, `api`, and `worker` Dockerfile targets and provide the environment above. For platforms that build Node services directly, leave `NEXT_STANDALONE` unset; the ordinary Next.js start command is used. Container builds set it to produce standalone output. See [Next.js deployment output](https://nextjs.org/docs/app/api-reference/config/next-config-js/output), [pnpm Docker guidance](https://pnpm.io/10.x/docker), and [Docker Compose production guidance](https://docs.docker.com/compose/how-tos/production/).
 ## Monorepo
 
 - `apps/web`: Next.js application and interface.
@@ -97,7 +106,7 @@ References: [Vercel monorepos](https://vercel.com/docs/monorepos), [NestJS on Ve
 - `packages/db`: PostgreSQL schema and Drizzle migrations.
 - `packages/shared`: shared Zod contracts and types.
 
-The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Next.js, NestJS, Better Auth, and Turborepo. Redis is optional and is only needed for the background worker.
+The stack uses Node.js 22, pnpm 10.12.1, PostgreSQL 17+, Redis 7+, Next.js, NestJS, Better Auth, and Turborepo. Redis backs the API queues; the worker consumes queued email and PDF jobs.
 
 ## Local setup
 
@@ -106,7 +115,7 @@ Run every command below from the repository root so pnpm and Turborepo discover 
 ### Prerequisites
 
 - Install Node.js 22 LTS, Git, and PostgreSQL 17 or Docker Desktop.
-- The app and API need PostgreSQL. Redis is not required for sign-in or ordinary records.
+- The app and API need PostgreSQL and Redis. The API uses Redis for queued email and PDF work.
 - Enable Corepack and activate the pinned pnpm version:
 
 ```powershell
@@ -133,10 +142,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 Open `.env` and replace `BETTER_AUTH_SECRET` with that value. Keep `.env` local; it is ignored by Git. The example database URL uses PostgreSQL on port `5433`; Redis uses port `6379`.
 
-Start PostgreSQL. With Docker Desktop:
+Start PostgreSQL and Redis. With Docker Desktop:
 
 ```powershell
-docker compose up -d postgres
+docker compose up -d postgres redis
 ```
 
 Or start your local PostgreSQL 17+ service and make sure `.env` points to it. Then install, migrate, seed, and run the app:
@@ -152,10 +161,9 @@ Leave that terminal open. The app is at [http://localhost:3000](http://localhost
 
 To stop the Docker database, run `docker compose down` from the repo root. This preserves the database volume. To remove the local database volume and all local records, use `docker compose down -v`.
 
-For background email/PDF jobs, start Redis and the worker in a second terminal:
+For background email/PDF jobs, start the worker in a second terminal:
 
 ```powershell
-docker compose up -d redis
 pnpm worker
 ```
 
@@ -176,7 +184,7 @@ pnpm build
 
 - **`DATABASE_URL is required` or sign-in returns an error:** confirm `.env` exists in the repository root, restart `pnpm dev` from the root, and check that Docker reports both services healthy with `docker compose ps`.
 - **PostgreSQL connection refused:** check the host port `5433` with `docker compose ps`; this repo maps container port 5432 to host port 5433.
-- **Background jobs do not run:** Redis is optional for the main app. If you need background email/PDF jobs, start Redis with `docker compose up -d redis` and run `pnpm worker` in a second terminal.
+- **Background jobs do not run:** confirm Redis is healthy with `docker compose ps`, then run `pnpm worker` in a second terminal.
 - **Seeded password is rejected:** `pnpm db:seed` is safe to rerun, but it does not reset an existing account's password. For a new local database, preserve the named Docker volume if you need its records; otherwise intentionally reset the local volume with `docker compose down -v`, then start services, migrate, and seed again.
 - **Port 3000 or 4000 is already in use:** stop the older app process before starting another copy. Avoid running `next dev` and `next build` against the same `.next` directory at the same time.
 
@@ -213,11 +221,11 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 ### Production readiness
 
 - [ ] Configure production email delivery and verify employee invitation links end to end.
-- [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, private file storage, and tested backups/restores. See the Vercel deployment guide and known limits above.
+- [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
 - [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. `pnpm test` currently covers leave date and balance rules.
 - [ ] Review employee, salary, client and finance data access policies before onboarding a real team.
 
 ## Data notes
 
-Amounts are stored as integer paise. Invoice tax components and line totals are persisted as issue-time snapshots. Client and project records are archived through soft deletion; audit entries retain a record of changes. Uploads and generated PDFs use local filesystem storage in development and private Vercel Blob storage when the API project is connected to a private store. `UPLOAD_DIR` works only on a host with a persistent private volume. A standalone worker host needs `BLOB_READ_WRITE_TOKEN`.
+Amounts are stored as integer paise. Invoice tax components and line totals are persisted as issue-time snapshots. Client and project records are archived through soft deletion; audit entries retain a record of changes. Uploads and generated PDFs use private filesystem storage under `UPLOAD_DIR`. Production API and worker services need the same persistent directory so uploaded and generated files remain available across restarts.

@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
@@ -14,7 +15,7 @@ import {
 } from "@vallyron/shared";
 import type { z } from "zod";
 import { usePermission } from "@/lib/permissions";
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 type Company = {
   name: string;
   address: string | null;

@@ -1,10 +1,11 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, Circle, CircleCheck, Clock3, FolderKanban, MessageSquareText, Plus, Send, Users } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const API = API_BASE_URL;
 type Row = Record<string, any>;
 async function api(path: string, init?: RequestInit) {
   const response = await fetch(`${API}${path}`, { ...init, credentials: "include", headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });

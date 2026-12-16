@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { Activity } from "lucide-react";
@@ -16,7 +17,7 @@ type Log = {
   createdAt: string;
 };
 type Page = { data: Log[]; meta: { total: number } };
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 const helper = createColumnHelper<Log>();
 export default function AuditPage() {
   const [page, setPage] = useState(1);

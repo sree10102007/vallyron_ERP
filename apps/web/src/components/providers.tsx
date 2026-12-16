@@ -10,10 +10,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } }),
   );
   useEffect(() => {
-    const socket = io(
-      (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api").replace(/\/api\/?$/, ""),
-      { withCredentials: true },
-    );
+    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL;
+    if (!socketUrl) return;
+
+    const socket = io(socketUrl, { withCredentials: true });
     socket.on("erp:update", (event: { module: string }) => {
       void client.invalidateQueries({ queryKey: [event.module] });
       void client.invalidateQueries({ queryKey: ["notifications"] });

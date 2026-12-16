@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
@@ -10,7 +11,7 @@ const options: { value: ThemePreference; label: string; icon: typeof Monitor }[]
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ];
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 const isThemePreference = (value: string | undefined): value is ThemePreference =>
   value === "system" || value === "light" || value === "dark";
 

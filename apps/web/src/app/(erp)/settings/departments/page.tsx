@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
@@ -19,7 +20,7 @@ import { usePermission } from "@/lib/permissions";
 type Department = { id: string; name: string };
 type Designation = { id: string; name: string; departmentId: string | null };
 type References = { departments: Department[]; designations: Designation[] };
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 const dc = createColumnHelper<Department>();
 const gc = createColumnHelper<Designation>();
 export default function DepartmentsPage() {

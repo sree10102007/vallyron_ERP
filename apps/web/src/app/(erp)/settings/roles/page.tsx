@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { modules, actions, type Permission } from "@vallyron/shared";
 import { AnimatePresence, motion } from "framer-motion";
@@ -33,7 +34,7 @@ const labels: Record<string, string> = {
   reports: "Reports",
   notifications: "Notifications",
 };
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 export default function RolesPage() {
   const [active, setActive] = useState("");
   const [open, setOpen] = useState(false);

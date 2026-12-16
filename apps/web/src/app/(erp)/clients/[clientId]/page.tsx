@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Building2, Download, FileText, Mail, Paperclip, Phone, Plus, X } from "lucide-react";
@@ -9,7 +10,7 @@ import { useForm } from "react-hook-form";
 import { createClientContactSchema, createClientNoteSchema } from "@vallyron/shared";
 import type { z } from "zod";
 import { usePermission } from "@/lib/permissions";
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 type Client = {
   id: string;
   name: string;

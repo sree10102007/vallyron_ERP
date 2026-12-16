@@ -6,6 +6,8 @@ const rootEnv = path.resolve(process.cwd(), "../../.env");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const nextConfig: NextConfig = {
+  ...(process.env.NEXT_STANDALONE === "1" ? { output: "standalone" as const } : {}),
+  outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   transpilePackages: ["@vallyron/shared", "@vallyron/db"],
   webpack(config) {
     config.resolve.extensionAlias = {

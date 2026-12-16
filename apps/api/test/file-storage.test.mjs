@@ -8,15 +8,9 @@ import { deletePrivateFile, openPrivateFile, writePrivateFile } from "../src/com
 test("local file storage writes, reads, and deletes files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "vallyron-storage-"));
   const previousUploadDir = process.env.UPLOAD_DIR;
-  const previousVercel = process.env.VERCEL;
-  const previousBlobStoreId = process.env.BLOB_STORE_ID;
-  const previousBlobToken = process.env.BLOB_READ_WRITE_TOKEN;
   const storageKey = "receipts/test.pdf";
   const expected = Buffer.from("private receipt contents");
   process.env.UPLOAD_DIR = directory;
-  delete process.env.VERCEL;
-  delete process.env.BLOB_STORE_ID;
-  delete process.env.BLOB_READ_WRITE_TOKEN;
 
   try {
     await writePrivateFile(storageKey, expected);
@@ -32,12 +26,6 @@ test("local file storage writes, reads, and deletes files", async () => {
   } finally {
     if (previousUploadDir === undefined) delete process.env.UPLOAD_DIR;
     else process.env.UPLOAD_DIR = previousUploadDir;
-    if (previousVercel === undefined) delete process.env.VERCEL;
-    else process.env.VERCEL = previousVercel;
-    if (previousBlobStoreId === undefined) delete process.env.BLOB_STORE_ID;
-    else process.env.BLOB_STORE_ID = previousBlobStoreId;
-    if (previousBlobToken === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
-    else process.env.BLOB_READ_WRITE_TOKEN = previousBlobToken;
     await rm(directory, { recursive: true, force: true });
   }
 });

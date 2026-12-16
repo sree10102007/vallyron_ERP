@@ -1,4 +1,5 @@
 "use client";
+import { API_BASE_URL } from "@/lib/api-url";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "framer-motion";
@@ -15,7 +16,7 @@ type User = {
 };
 type Page = { data: User[]; meta: { total: number } };
 type InviteLink = { name: string; email: string; url: string; expiresAt: string };
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const api = API_BASE_URL;
 const helper = createColumnHelper<User>();
 export default function UsersPage() {
   const [page, setPage] = useState(1);
