@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Module, Param, Patch, Post, Req } from "@nestjs/common";
-import { and, desc, eq, gte, ilike, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import PDFDocument from "pdfkit";
+import { BadRequestException, Body, Controller, Delete, Get, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from "@nestjs/common";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, ne, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
@@ -13,7 +14,7 @@ function parse<T>(result: z.SafeParseReturnType<unknown, T>): T {
 const date = leaveDateSchema;
 const vendorInput = z.object({ name: z.string().trim().min(2).max(200), email: z.string().email().or(z.literal("")).optional(), gstin: z.string().max(15).optional(), address: z.string().max(2000).optional() });
 const itemInput = z.object({ sku: z.string().trim().min(1).max(80), name: z.string().trim().min(2).max(200), quantity: z.coerce.number().int().min(0), unitCostPaise: z.coerce.number().int().min(0) });
-const quoteInput = z.object({ clientId: z.string().uuid(), quoteNumber: z.string().trim().min(2).max(40), expiresAt: date.optional(), totalPaise: z.coerce.number().int().positive(), status: z.enum(["draft", "sent", "accepted", "declined"]).default("draft") });
+const quoteInput = z.object({ clientId: z.string().uuid(), quoteNumber: z.string().trim().min(2, "Enter at least two characters for the quote number.").max(40), expiresAt: date.nullish(), totalPaise: z.coerce.number().int().positive(), status: z.enum(["draft", "sent", "accepted", "declined"]).default("draft") });
 const leaveInput = z.object({ leaveTypeId: z.string().uuid() }).and(leaveDateRangeSchema);
 const statusInput = z.object({ status: z.enum(["approved", "rejected"]) });
 const leaveTypeInput = z.object({
@@ -37,18 +38,73 @@ class AttendanceController {
     const employee = await employeeFor(req.userId);
     return { data, employeeId: employee.id, today: new Date().toISOString().slice(0, 10) };
   }
+  private dailyRow(employeeId: string, workDate: string) {
+    return db.select().from(schema.employeeAttendance).where(and(
+      eq(schema.employeeAttendance.employeeId, employeeId),
+      eq(schema.employeeAttendance.workDate, workDate),
+      isNull(schema.employeeAttendance.deletedAt),
+    )).limit(1);
+  }
+
+  private openRow(employeeId: string) {
+    return db.select().from(schema.employeeAttendance).where(and(
+      eq(schema.employeeAttendance.employeeId, employeeId),
+      isNotNull(schema.employeeAttendance.checkIn),
+      isNull(schema.employeeAttendance.checkOut),
+      isNull(schema.employeeAttendance.deletedAt),
+    )).orderBy(desc(schema.employeeAttendance.workDate)).limit(1);
+  }
+
+  @Get("today") @RequirePermission("attendance", "view")
+  async today(@Req() req: UserRequest) {
+    const [employee] = await db.select({ id: schema.employees.id }).from(schema.employees)
+      .where(and(eq(schema.employees.userId, req.userId), isNull(schema.employees.deletedAt))).limit(1);
+    if (!employee) return { data: { record: null, activeSince: null } };
+    const workDate = new Date().toISOString().slice(0, 10);
+    const [[record], [active]] = await Promise.all([this.dailyRow(employee.id, workDate), this.openRow(employee.id)]);
+    return { data: { record: record ?? null, activeSince: active?.checkIn ?? null } };
+  }
+
   @Post("check-in") @RequirePermission("attendance", "create")
   async checkIn(@Req() req: UserRequest) {
-    const employee = await employeeFor(req.userId); const today = new Date().toISOString().slice(0, 10);
-    const [row] = await db.insert(schema.employeeAttendance).values({ employeeId: employee.id, workDate: today, checkIn: new Date(), status: "present" }).onConflictDoUpdate({ target: [schema.employeeAttendance.employeeId, schema.employeeAttendance.workDate], set: { checkIn: sql`coalesce(${schema.employeeAttendance.checkIn}, now())`, status: "present", updatedAt: new Date() } }).returning();
-    return { data: row };
+    const employee = await employeeFor(req.userId);
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const [active] = await this.openRow(employee.id);
+    if (!active) {
+      const row = schema.employeeAttendance;
+      await db.insert(row).values({ employeeId: employee.id, workDate: today, checkIn: now, status: "present" })
+        .onConflictDoUpdate({
+          target: [row.employeeId, row.workDate],
+          set: { checkIn: now, checkOut: null, status: "present", updatedAt: now },
+          setWhere: sql`(${row.checkIn} is null or ${row.checkOut} is not null) and ${row.deletedAt} is null`,
+        });
+    }
+    return this.today(req);
   }
-  @Post("check-out") @RequirePermission("attendance", "edit")
-  async checkOut(@Req() req: UserRequest) {
-    const employee = await employeeFor(req.userId); const today = new Date().toISOString().slice(0, 10);
-    const [row] = await db.update(schema.employeeAttendance).set({ checkOut: new Date(), updatedAt: new Date() }).where(and(eq(schema.employeeAttendance.employeeId, employee.id), eq(schema.employeeAttendance.workDate, today))).returning();
-    if (!row) throw new BadRequestException("Check in before checking out.");
-    return { data: row };
+
+  @Post("check-out") @RequirePermission("attendance", "view")
+  async checkOut(@Body() body: unknown, @Req() req: UserRequest) {
+    const { summary, startedAt } = parse(z.object({
+      summary: z.string().trim().min(1, "Enter a short work summary.").max(500),
+      startedAt: z.string().datetime(),
+    }).safeParse(body));
+    const employee = await employeeFor(req.userId);
+    const row = schema.employeeAttendance;
+    const now = new Date();
+    const session = { startedAt, endedAt: now.toISOString(), summary };
+    const [closed] = await db.update(row).set({
+      checkOut: now, updatedAt: now,
+      sessions: sql`${row.sessions} || ${JSON.stringify([session])}::jsonb`,
+    }).where(and(
+      eq(row.employeeId, employee.id), sql`date_trunc('milliseconds', ${row.checkIn}) = ${startedAt}::timestamptz`,
+      isNull(row.checkOut), isNull(row.deletedAt),
+    )).returning({ id: row.id });
+    if (!closed) {
+      const [active] = await this.openRow(employee.id);
+      if (active) throw new BadRequestException("Your attendance session changed. Refresh and try again.");
+    }
+    return this.today(req);
   }
 }
 
@@ -189,6 +245,47 @@ class PayrollController {
     const data = await db.select({ id: schema.salaryRecords.id, employeeId: schema.salaryRecords.employeeId, employeeCode: schema.employees.employeeCode, employeeName: sql<string>`concat(${schema.employees.firstName}, ' ', ${schema.employees.lastName})`, amountPaise: schema.salaryRecords.amountPaise, payFrequency: schema.salaryRecords.payFrequency, effectiveFrom: schema.salaryRecords.effectiveFrom, effectiveTo: schema.salaryRecords.effectiveTo }).from(schema.salaryRecords).innerJoin(schema.employees, eq(schema.salaryRecords.employeeId, schema.employees.id)).where(isNull(schema.salaryRecords.deletedAt)).orderBy(desc(schema.salaryRecords.effectiveFrom)).limit(200);
     return { data };
   }
+
+  @Get("payments") @RequirePermission("payroll", "view")
+  async payments() {
+    const payment = schema.payrollPayments;
+    const employee = schema.employees;
+    const [data, employees] = await Promise.all([
+      db.select({ id: payment.id, employeeName: sql<string>`concat(${employee.firstName}, ' ', ${employee.lastName})`,
+        period: payment.period, paidOn: payment.paidOn, amountPaise: payment.amountPaise,
+        method: payment.method, reference: payment.reference })
+        .from(payment).innerJoin(employee, eq(employee.id, payment.employeeId))
+        .orderBy(desc(payment.paidOn), desc(payment.createdAt)).limit(200),
+      db.select({ id: employee.id, name: sql<string>`concat(${employee.firstName}, ' ', ${employee.lastName})` })
+        .from(employee).where(isNull(employee.deletedAt)).orderBy(employee.firstName, employee.lastName),
+    ]);
+    return { data, employees };
+  }
+
+  @Post("payments") @RequirePermission("payroll", "edit")
+  async recordPayment(@Body() body: unknown, @Req() req: UserRequest) {
+    const input = parse(z.object({
+      employeeId: z.string().uuid(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+      paidOn: date, amountPaise: z.number().int().positive().max(2_147_483_647),
+      method: z.enum(["bank_transfer", "upi", "cash", "cheque", "other"]),
+      reference: z.string().trim().max(120).optional(),
+    }).safeParse(body));
+    if (input.paidOn > new Date().toISOString().slice(0, 10))
+      throw new BadRequestException("Enter the date the payment was made.");
+    return db.transaction(async (tx) => {
+      const [employee] = await tx.select({ id: schema.employees.id }).from(schema.employees)
+        .where(and(eq(schema.employees.id, input.employeeId), isNull(schema.employees.deletedAt)));
+      if (!employee) throw new BadRequestException("Choose an employee from the directory.");
+      const [payment] = await tx.insert(schema.payrollPayments).values({
+        ...input, period: `${input.period}-01`, reference: input.reference || null, createdBy: req.userId,
+      }).returning();
+      await tx.insert(schema.auditLogs).values({
+        actorId: req.userId, module: "payroll", action: "create", recordId: payment!.id,
+        summary: "Recorded payroll payment", after: payment,
+      });
+      return { data: payment };
+    });
+  }
 }
 
 @Controller("vendors")
@@ -214,6 +311,27 @@ class InventoryController {
 class QuotationsController {
   @Get() @RequirePermission("quotations", "view") async list() { const data = await db.select({ id: schema.quotations.id, clientId: schema.quotations.clientId, clientName: schema.clients.name, quoteNumber: schema.quotations.quoteNumber, expiresAt: schema.quotations.expiresAt, totalPaise: schema.quotations.totalPaise, status: schema.quotations.status, createdAt: schema.quotations.createdAt }).from(schema.quotations).innerJoin(schema.clients, eq(schema.quotations.clientId, schema.clients.id)).where(isNull(schema.quotations.deletedAt)).orderBy(desc(schema.quotations.createdAt)); return { data }; }
   @Post() @RequirePermission("quotations", "create") async create(@Body() body: unknown) { const input = parse(quoteInput.safeParse(body)); const [row] = await db.insert(schema.quotations).values(input).returning(); return { data: row }; }
+
+  @Patch(":id") @RequirePermission("quotations", "edit")
+  async update(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const input = parse(quoteInput.partial().safeParse(body));
+    if (!Object.keys(input).length) throw new BadRequestException("Provide a quotation change.");
+    const quote = schema.quotations;
+    const [row] = await db.update(quote).set({ ...input, updatedAt: new Date() })
+      .where(and(eq(quote.id, id), isNull(quote.deletedAt))).returning();
+    if (!row) throw new NotFoundException("Quotation not found.");
+    return { data: row };
+  }
+
+  @Delete(":id") @RequirePermission("quotations", "delete")
+  async remove(@Param("id", ParseUUIDPipe) id: string) {
+    const quote = schema.quotations;
+    const now = new Date();
+    const [row] = await db.update(quote).set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(quote.id, id), isNull(quote.deletedAt))).returning({ id: quote.id });
+    if (!row) throw new NotFoundException("Quotation not found.");
+    return { data: row };
+  }
 }
 
 @Controller("reports")
@@ -229,6 +347,45 @@ class ReportsController {
       db.select({ count: sql<number>`count(*)::int` }).from(schema.marketingActivities).where(and(gte(schema.marketingActivities.contactedAt, sql`now() - interval '30 days'`), eq(schema.marketingActivities.type, "call"))),
     ]);
     return { data: { projects: projects[0]?.count ?? 0, openTasks: tasks[0]?.open ?? 0, completedTasks: tasks[0]?.done ?? 0, clients: clients[0]?.count ?? 0, openInvoices: openInvoices[0]?.count ?? 0, receivablesPaise: openInvoices[0]?.amountPaise ?? 0, expensesPaise: expenses[0]?.amountPaise ?? 0, callsLast30Days: calls[0]?.count ?? 0 } };
+  }
+
+  @Get("export/:format") @RequirePermission("reports", "export")
+  async exportReport(@Param("format") format: string, @Query("metric") metric?: string) {
+    if (format !== "csv" && format !== "pdf") throw new BadRequestException("Choose CSV or PDF.");
+    const { data } = await this.summary();
+    const metrics = [
+      { key: "projects", label: "Projects", value: data.projects, unit: "Count" },
+      { key: "openTasks", label: "Open tasks", value: data.openTasks, unit: "Count" },
+      { key: "completedTasks", label: "Tasks completed", value: data.completedTasks, unit: "Count" },
+      { key: "clients", label: "Clients", value: data.clients, unit: "Count" },
+      { key: "openInvoices", label: "Open invoices", value: data.openInvoices, unit: "Count" },
+      { key: "receivablesPaise", label: "Receivables", value: data.receivablesPaise / 100, unit: "INR" },
+      { key: "expensesPaise", label: "Recorded expenses", value: data.expensesPaise / 100, unit: "INR" },
+      { key: "callsLast30Days", label: "Calls in last 30 days", value: data.callsLast30Days, unit: "Count" },
+    ];
+    const rows = metric ? metrics.filter((row) => row.key === metric) : metrics;
+    if (!rows.length) throw new BadRequestException("Choose a report from the Report Center.");
+    const title = metric ? rows[0]!.label : "Workspace overview";
+    const generatedAt = new Date().toISOString();
+    const file = `vallyron-${title.toLowerCase().replaceAll(" ", "-")}-${generatedAt.slice(0, 10)}`;
+    const disposition = `attachment; filename="${file}.${format}"`;
+    if (format === "csv") {
+      const csv = ["Metric,Value,Unit,Generated at (UTC)", ...rows.map(({ label, value, unit }) =>
+        `${label},${value},${unit},${generatedAt}`)].join("\r\n");
+      return new StreamableFile(Buffer.from(`\uFEFF${csv}\r\n`), { type: "text/csv; charset=utf-8", disposition });
+    }
+    const doc = new PDFDocument({ size: "A4", margin: 48, info: { Title: title } });
+    doc.fillColor("#36305e").fontSize(11).text("VALLYRON ERP");
+    doc.moveDown(0.5).fillColor("#19172a").fontSize(23).text(title);
+    doc.moveDown(0.5).fillColor("#59576b").fontSize(10).text(`Generated ${generatedAt.slice(0, 10)} at ${generatedAt.slice(11, 16)} UTC`);
+    doc.moveDown(1.5);
+    for (const { label, value, unit } of rows) {
+      const amount = value.toLocaleString("en-IN", { minimumFractionDigits: unit === "INR" ? 2 : 0 });
+      doc.fillColor("#19172a").fontSize(12).text(`${label}: ${unit === "INR" ? "INR " : ""}${amount}`);
+      doc.moveDown(0.65);
+    }
+    doc.end();
+    return new StreamableFile(doc, { type: "application/pdf", disposition });
   }
 }
 

@@ -97,6 +97,14 @@ export class EmployeesService {
           firstName: schema.employees.firstName,
           lastName: schema.employees.lastName,
           email: schema.employees.email,
+          githubUsername: schema.employees.githubUsername,
+          linkedinUrl: schema.employees.linkedinUrl,
+          online: sql<boolean>`exists (
+            select 1 from ${schema.authSessions}
+            where ${schema.authSessions.userId} = ${schema.employees.userId}
+              and ${schema.authSessions.expiresAt} > now()
+              and ${schema.authSessions.lastSeenAt} > now() - interval '2 minutes'
+          )`,
           status: schema.employees.status,
           startDate: schema.employees.startDate,
           department: schema.departments.name,
@@ -318,6 +326,8 @@ export class EmployeesService {
           lastName: input.lastName,
           email: input.email,
           phone: input.phone || null,
+          githubUsername: input.githubUsername || null,
+          linkedinUrl: input.linkedinUrl || null,
           dateOfBirth: input.dateOfBirth?.toISOString().slice(0, 10) ?? null,
           address: input.address || null,
           departmentId: input.departmentId,
@@ -351,6 +361,8 @@ export class EmployeesService {
         throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Employee not found" } });
       const values = {
         ...input,
+        githubUsername: input.githubUsername === "" ? null : input.githubUsername,
+        linkedinUrl: input.linkedinUrl === "" ? null : input.linkedinUrl,
         startDate: input.startDate?.toISOString().slice(0, 10),
         endDate: input.endDate?.toISOString().slice(0, 10),
         dateOfBirth: input.dateOfBirth?.toISOString().slice(0, 10),

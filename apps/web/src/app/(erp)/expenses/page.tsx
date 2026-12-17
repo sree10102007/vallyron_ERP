@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { createExpenseSchema, type CreateExpenseInput } from "@vallyron/shared";
 import type { z } from "zod";
+import { RowActions } from "@/components/row-actions";
 import { DataTable } from "@/components/data-table";
 import { usePermission } from "@/lib/permissions";
 type Expense = {
@@ -33,6 +34,8 @@ const helper = createColumnHelper<Expense>();
 export default function ExpensesPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [expenseNotice, setExpenseNotice] = useState("");
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState("");
@@ -41,7 +44,8 @@ export default function ExpensesPage() {
   const qc = useQueryClient();
   const canCreate = usePermission("expenses", "create"),
     canExport = usePermission("expenses", "export"),
-    canEdit = usePermission("expenses", "edit");
+    canEdit = usePermission("expenses", "edit"),
+    canDelete = usePermission("expenses", "delete");
   const list = useQuery({
     queryKey: ["expenses", page, search],
     queryFn: async ({ signal }) => {
@@ -88,6 +92,23 @@ export default function ExpensesPage() {
       void qc.invalidateQueries({ queryKey: ["pnl"] });
     },
   });
+  const changeExpense = useMutation({
+    mutationFn: async ({ id, values }: { id: string; values?: object }) => {
+      const response = await fetch(`${api}/expenses/${id}`, {
+        method: values ? "PATCH" : "DELETE", credentials: "include",
+        ...(values ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) } : {}),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error?.message ?? "Could not update the expense.");
+      }
+    },
+    onSuccess: (_, { values }) => {
+      setEditingExpense(null);
+      setExpenseNotice(values ? "Expense updated." : "Expense deleted.");
+      for (const key of ["expenses", "dashboard", "pnl"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
   const cols = [
     helper.accessor("description", {
       header: "Expense",
@@ -122,6 +143,21 @@ export default function ExpensesPage() {
     helper.accessor("amountPaise", {
       header: "Amount",
       cell: (x) => <span className="font-semibold">{inr(x.getValue())}</span>,
+    }),
+    helper.display({
+      id: "actions",
+      header: "",
+      cell: ({ row }) => <RowActions label={`Actions for ${row.original.description}`} actions={[
+        ...(canEdit ? [{ label: "Edit", run: () => {
+          setExpenseNotice(""); changeExpense.reset(); setEditingExpense(row.original);
+        } }] : []),
+        ...(canDelete ? [{ label: "Delete", destructive: true, run: () => {
+          if (window.confirm(`Delete the expense “${row.original.description}”?`)) {
+            setExpenseNotice("");
+            changeExpense.mutate({ id: row.original.id });
+          }
+        } }] : []),
+      ]} />,
     }),
     helper.display({
       id: "receipt",
@@ -244,6 +280,38 @@ export default function ExpensesPage() {
           Uploading receipt…
         </p>
       )}
+      {expenseNotice && <p role="status" className="mb-3 text-sm">{expenseNotice}</p>}
+      {changeExpense.error && <p role="alert" className="mb-3 text-sm text-rose-600">{changeExpense.error.message}</p>}
+      {editingExpense && <form key={editingExpense.id} className="surface mb-4 space-y-3 p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const vendorName = String(form.get("vendorName") ?? "").trim();
+          changeExpense.mutate({ id: editingExpense.id, values: {
+            categoryId: form.get("categoryId"), incurredAt: form.get("incurredAt"),
+            description: form.get("description"), vendorName: vendorName || undefined,
+            amountPaise: Math.round(Number(form.get("amount")) * 100),
+            taxPaise: Math.round(Number(form.get("tax")) * 100),
+          } });
+        }}>
+        <h2 className="text-sm font-semibold">Edit expense</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm">Description<input className="block w-full rounded border p-2" name="description" required minLength={2} maxLength={500} defaultValue={editingExpense.description} /></label>
+          <label className="text-sm">Vendor<input className="block w-full rounded border p-2" name="vendorName" maxLength={200} defaultValue={editingExpense.vendorName ?? ""} /></label>
+          <label className="text-sm">Category<select className="block w-full rounded border p-2" name="categoryId" required defaultValue={editingExpense.categoryId}>
+            {!(categories.data ?? []).some((item) => item.id === editingExpense.categoryId) &&
+              <option value={editingExpense.categoryId}>{editingExpense.categoryName}</option>}
+            {(categories.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
+          <label className="text-sm">Date<input className="block w-full rounded border p-2" name="incurredAt" type="date" required defaultValue={editingExpense.incurredAt.slice(0, 10)} /></label>
+          <label className="text-sm">Amount (₹)<input className="block w-full rounded border p-2" name="amount" type="number" required min="0.01" step="0.01" defaultValue={(editingExpense.amountPaise / 100).toFixed(2)} /></label>
+          <label className="text-sm">Tax (₹)<input className="block w-full rounded border p-2" name="tax" type="number" required min="0" step="0.01" defaultValue={(editingExpense.taxPaise / 100).toFixed(2)} /></label>
+        </div>
+        <div className="flex gap-2">
+          <button disabled={changeExpense.isPending} className="rounded bg-[var(--accent)] px-3 py-2 text-sm text-white">Save changes</button>
+          <button type="button" onClick={() => setEditingExpense(null)} className="rounded border px-3 py-2 text-sm">Cancel</button>
+        </div>
+      </form>}
       {uploadError && (
         <p role="alert" className="mt-3 text-xs text-rose-600">
           {uploadError}

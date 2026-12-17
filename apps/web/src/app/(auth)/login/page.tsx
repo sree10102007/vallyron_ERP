@@ -15,8 +15,13 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      const { error } = await authClient.signIn.email({ email, password, callbackURL: "/home" });
-      if (error) setError(error.message ?? "Sign in failed");
+      const { error } = await authClient.signIn.email({ email, password });
+      if (error) {
+        setError(error.message ?? "Sign in failed");
+        return;
+      }
+      await fetch("/backend-api/attendance/check-in", { method: "POST", signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+      window.location.assign("/home");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign in failed");
     } finally {

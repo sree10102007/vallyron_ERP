@@ -68,6 +68,7 @@ export const authSessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [uniqueIndex("auth_sessions_token_uq").on(t.token), index("auth_sessions_user_idx").on(t.userId)],
@@ -301,6 +302,8 @@ export const employees = pgTable(
     firstName: varchar("first_name", { length: 100 }).notNull(),
     lastName: varchar("last_name", { length: 100 }).notNull(),
     email: varchar("email", { length: 320 }).notNull(),
+    githubUsername: varchar("github_username", { length: 39 }),
+    linkedinUrl: varchar("linkedin_url", { length: 300 }),
     phone: varchar("phone", { length: 30 }),
     departmentId: uuid("department_id").references(() => departments.id, { onDelete: "set null" }),
     designationId: uuid("designation_id").references(() => designations.id, { onDelete: "set null" }),
@@ -319,6 +322,17 @@ export const employees = pgTable(
     index("employees_department_idx").on(t.departmentId),
   ],
 );
+export const payrollPayments = pgTable("payroll_payments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  employeeId: uuid("employee_id").notNull().references(() => employees.id),
+  period: date("period").notNull(),
+  paidOn: date("paid_on").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  method: varchar("method", { length: 24 }).notNull(),
+  reference: varchar("reference", { length: 120 }),
+  ...timestamps,
+}, (table) => [index("payroll_payments_paid_on_idx").on(table.paidOn)]);
+
 export const salaryRecords = pgTable(
   "employee_salary_records",
   {
@@ -518,6 +532,7 @@ export const employeeAttendance = pgTable(
     workDate: date("work_date").notNull(),
     checkIn: timestamp("check_in", { withTimezone: true }),
     checkOut: timestamp("check_out", { withTimezone: true }),
+    sessions: jsonb("sessions").$type<{ startedAt: string; endedAt: string; summary: string | null }[]>().default([]).notNull(),
     status: varchar("status", { length: 20 }).notNull(),
     ...timestamps,
     ...softDelete,

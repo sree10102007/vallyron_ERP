@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema, type CreateClientInput } from "@vallyron/shared";
 import type { z } from "zod";
+import { RowActions } from "@/components/row-actions";
 import { DataTable } from "@/components/data-table";
 import { usePermission } from "@/lib/permissions";
 
@@ -204,33 +205,12 @@ export default function ClientsPage() {
       header: "",
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
-          {canEdit && (
-            <button
-              onClick={() => {
-                setEditing(row.original);
-                form.reset({
-                  name: row.original.name,
-                  status: row.original.status,
-                  industry: row.original.industry ?? "",
-                  gstin: row.original.gstin ?? "",
-                  email: row.original.email ?? "",
-                  pan: "",
-                  phone: "",
-                  billingAddress: "",
-                });
-                setOpen(true);
-              }}
-              className="text-[11px]"
-              style={{ color: "var(--accent)" }}
-            >
-              Edit
-            </button>
-          )}
-          {canDelete && (
-            <button onClick={() => remove.mutate(row.original.id)} className="text-[11px] text-rose-500">
-              Archive
-            </button>
-          )}
+          <RowActions label={`Actions for ${row.original.name}`} actions={[
+            ...(canEdit ? [{ label: "Edit", run: () => void editClient(row.original) }] : []),
+            ...(canDelete ? [{ label: "Delete", destructive: true, run: () => {
+              if (window.confirm(`Delete ${row.original.name} from the client list?`)) remove.mutate(row.original.id);
+            } }] : []),
+          ]} />
           <Link href={`/clients/${row.original.id}`} aria-label="Open client">
             <ChevronRight size={15} style={{ color: "var(--muted)" }} />
           </Link>
@@ -238,6 +218,24 @@ export default function ClientsPage() {
       ),
     }),
   ];
+  async function editClient(client: Client) {
+    try {
+      const response = await fetch(`${api}/clients/${client.id}`, { credentials: "include" });
+      if (!response.ok) throw new Error();
+      const { data } = await response.json() as { data: Client & {
+        pan?: string | null; phone?: string | null; billingAddress?: string | null;
+      } };
+      setEditing(client);
+      form.reset({
+        name: data.name, status: data.status, industry: data.industry ?? "", gstin: data.gstin ?? "",
+        email: data.email ?? "", pan: data.pan ?? "", phone: data.phone ?? "", billingAddress: data.billingAddress ?? "",
+      });
+      setOpen(true);
+    } catch {
+      setToast("Could not load the client for editing.");
+    }
+  }
+
   function create() {
     setEditing(null);
     form.reset({

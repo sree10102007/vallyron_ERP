@@ -4,12 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Plus, Send, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { createInvoiceSchema, type CreateInvoiceInput } from "@vallyron/shared";
 import type { z } from "zod";
+import { RowActions } from "@/components/row-actions";
 import { DataTable } from "@/components/data-table";
 import { usePermission } from "@/lib/permissions";
 import { downloadQueuedPdf } from "@/lib/download";
@@ -31,11 +32,21 @@ const inr = (p: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(
     p / 100,
   );
+async function invoiceResponse(response: Response) {
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = result?.error?.details?.[0];
+    throw new Error(detail ? `${detail.path}: ${detail.message}` : result?.error?.message ?? "Could not save the invoice. Try again.");
+  }
+  return result;
+}
 const helper = createColumnHelper<Invoice>();
 export default function InvoicesPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
+  const [editingDates, setEditingDates] = useState<Invoice | null>(null);
+  const [formError, setFormError] = useState("");
   const [toast, setToast] = useState("");
   const qc = useQueryClient();
   const canCreate = usePermission("invoices", "create"),
@@ -80,8 +91,7 @@ export default function InvoicesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
-      if (!r.ok) throw Error();
-      return await r.json();
+      return invoiceResponse(r);
     },
     onSuccess: () => {
       setOpen(false);
@@ -89,7 +99,7 @@ export default function InvoicesPage() {
       setToast("Draft invoice created");
       void qc.invalidateQueries({ queryKey: ["invoices"] });
     },
-    onError: () => setToast("Could not create invoice. Check its details and try again."),
+
   });
   const send = useMutation({
     mutationFn: async (id: string) => {
@@ -114,6 +124,19 @@ export default function InvoicesPage() {
       setToast("Invoice voided");
       void qc.invalidateQueries({ queryKey: ["invoices"] });
     },
+  });
+  const changeDraft = useMutation({
+    mutationFn: async ({ id, dates }: { id: string; dates?: { issueDate: string; dueDate: string } }) =>
+      invoiceResponse(await fetch(`${api}/invoices/${id}`, {
+        method: dates ? "PATCH" : "DELETE", credentials: "include",
+        ...(dates ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(dates) } : {}),
+      })),
+    onSuccess: (_, { dates }) => {
+      setEditingDates(null);
+      setToast(dates ? "Draft invoice updated" : "Draft invoice deleted");
+      void qc.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (error) => setToast(error.message),
   });
   const cols = [
     helper.accessor("invoiceNumber", {
@@ -181,44 +204,30 @@ export default function InvoicesPage() {
     helper.display({
       id: "actions",
       header: "",
-      cell: (x) => (
-        <div className="flex gap-2">
-          {canEdit && x.row.original.status === "draft" && (
-            <button
-              onClick={() => send.mutate(x.row.original.id)}
-              title="Issue invoice"
-              className="text-[11px]"
-              style={{ color: "var(--accent)" }}
-            >
-              <Send size={14} />
-            </button>
-          )}
-          {canDelete && ["draft", "sent", "overdue"].includes(x.row.original.status) && (
-            <button
-              onClick={() => voidInvoice.mutate(x.row.original.id)}
-              className="text-[11px] text-rose-500"
-            >
-              Void
-            </button>
-          )}
-          {canExport && (
-            <button
-              title="Download PDF"
-              onClick={() =>
-                void downloadQueuedPdf(
-                  `/invoices/${x.row.original.id}/pdf`,
-                  {},
-                  `${x.row.original.invoiceNumber}.pdf`,
-                ).catch(() => setToast("Invoice PDF export failed"))
-              }
-              className="text-[11px]"
-              style={{ color: "var(--accent)" }}
-            >
-              <Download size={14} />
-            </button>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const invoice = row.original;
+        const draft = invoice.status === "draft";
+        return <RowActions label={`Actions for ${invoice.invoiceNumber}`} actions={[
+          ...(canEdit && draft ? [
+            { label: "Edit dates", run: () => setEditingDates(invoice) },
+            { label: "Issue invoice", run: () => send.mutate(invoice.id) },
+          ] : []),
+          ...(canDelete && draft && invoice.paidPaise === 0 ? [{
+            label: "Delete", destructive: true, run: () => {
+              if (window.confirm(`Delete draft invoice ${invoice.invoiceNumber}?`)) changeDraft.mutate({ id: invoice.id });
+            },
+          }] : []),
+          ...(canDelete && ["sent", "overdue"].includes(invoice.status) && invoice.paidPaise === 0 ? [{
+            label: "Void invoice", destructive: true, run: () => {
+              if (window.confirm(`Void invoice ${invoice.invoiceNumber}?`)) voidInvoice.mutate(invoice.id);
+            },
+          }] : []),
+          ...(canExport ? [{ label: "Download PDF", run: () => {
+            void downloadQueuedPdf(`/invoices/${invoice.id}/pdf`, {}, `${invoice.invoiceNumber}.pdf`)
+              .catch(() => setToast("Invoice PDF export failed"));
+          } }] : []),
+        ]} />;
+      },
     }),
   ];
   return (
@@ -235,7 +244,7 @@ export default function InvoicesPage() {
         </div>
         {canCreate && (
           <button
-            onClick={() => setOpen(true)}
+            onClick={() => { setFormError(""); save.reset(); setOpen(true); }}
             className="flex h-10 items-center gap-2 rounded-lg px-3.5 text-xs font-medium text-white"
             style={{ background: "var(--accent)" }}
           >
@@ -244,6 +253,20 @@ export default function InvoicesPage() {
           </button>
         )}
       </div>
+      {editingDates && <form key={editingDates.id} className="surface mb-4 flex flex-wrap items-end gap-3 p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          changeDraft.mutate({ id: editingDates.id, dates: {
+            issueDate: String(values.get("issueDate")), dueDate: String(values.get("dueDate")),
+          } });
+        }}>
+        <h2 className="w-full text-sm font-semibold">Edit dates for {editingDates.invoiceNumber}</h2>
+        <label className="text-sm">Issue date<input className="ml-2 rounded border p-1" name="issueDate" type="date" required defaultValue={editingDates.issueDate} /></label>
+        <label className="text-sm">Due date<input className="ml-2 rounded border p-1" name="dueDate" type="date" required defaultValue={editingDates.dueDate} /></label>
+        <button disabled={changeDraft.isPending} className="rounded bg-[var(--accent)] px-3 py-1.5 text-sm text-white">Save dates</button>
+        <button type="button" onClick={() => setEditingDates(null)} className="rounded border px-3 py-1.5 text-sm">Cancel</button>
+      </form>}
       {q.isError ? (
         <div className="surface p-10 text-center text-sm">
           Couldn’t load invoices. Check API access and try again.
@@ -306,7 +329,18 @@ export default function InvoicesPage() {
                   <X size={17} />
                 </button>
               </div>
-              <form onSubmit={form.handleSubmit((v) => save.mutate(v))} className="mt-6 space-y-5">
+              <form onSubmit={form.handleSubmit((value) => { setFormError(""); save.mutate(value); }, (errors) => {
+                save.reset();
+                if (errors.clientId) setFormError("Choose a client.");
+                else if (errors.issueDate) setFormError("Enter a valid issue date.");
+                else if (errors.dueDate) setFormError(errors.dueDate.message === "Invalid date" ? "Enter a valid due date." : errors.dueDate.message ?? "Check the due date.");
+                else if (errors.lines) {
+                  const index = Array.isArray(errors.lines) ? errors.lines.findIndex(Boolean) : -1;
+                  const line = index >= 0 ? errors.lines[index] : undefined;
+                  const reason = line?.description ? "enter a description." : line?.quantity ? "enter a quantity greater than zero." : "check its price and tax rate.";
+                  setFormError(index >= 0 ? `Line ${index + 1}: ${reason}` : "Add at least one line item.");
+                } else setFormError("Check the place of supply and discount.");
+              })} className="mt-6 space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="text-xs font-medium">
                     Client
@@ -352,21 +386,23 @@ export default function InvoicesPage() {
                   </label>
                   <label className="text-xs font-medium">
                     Issue date
-                    <input
-                      type="date"
-                      {...form.register("issueDate", { valueAsDate: true })}
-                      className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
-                      style={{ borderColor: "var(--line)" }}
-                    />
+                    <Controller name="issueDate" control={form.control} render={({ field }) => (
+                      <input {...field} type="date"
+                        value={field.value instanceof Date && !Number.isNaN(field.value.getTime()) ? field.value.toISOString().slice(0, 10) : ""}
+                        onChange={(event) => field.onChange(event.target.valueAsDate ?? new Date(NaN))}
+                        className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
+                        style={{ borderColor: "var(--line)" }} />
+                    )} />
                   </label>
                   <label className="text-xs font-medium">
                     Due date
-                    <input
-                      type="date"
-                      {...form.register("dueDate", { valueAsDate: true })}
-                      className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
-                      style={{ borderColor: "var(--line)" }}
-                    />
+                    <Controller name="dueDate" control={form.control} render={({ field }) => (
+                      <input {...field} type="date"
+                        value={field.value instanceof Date && !Number.isNaN(field.value.getTime()) ? field.value.toISOString().slice(0, 10) : ""}
+                        onChange={(event) => field.onChange(event.target.valueAsDate ?? new Date(NaN))}
+                        className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs"
+                        style={{ borderColor: "var(--line)" }} />
+                    )} />
                   </label>
                 </div>
                 <div>
@@ -478,10 +514,8 @@ export default function InvoicesPage() {
                   GST is split into CGST + SGST for Karnataka supply, or charged as IGST for other states. Tax
                   and totals are saved in paise using the rates selected above.
                 </div>
-                {save.isError && (
-                  <p className="text-xs text-rose-600">
-                    Could not save this invoice. Check all line items and dates.
-                  </p>
+                {(formError || save.isError) && (
+                  <p role="alert" className="text-xs text-rose-600">{formError || save.error?.message}</p>
                 )}
                 <div
                   className="sticky bottom-0 -mx-6 mt-7 flex justify-end gap-2 border-t bg-[var(--panel)] px-6 py-4"

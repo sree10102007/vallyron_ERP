@@ -5,6 +5,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { attendanceRequest, CheckoutSummary, saveCheckout } from "@/components/home-attendance";
 import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/lib/permissions";
 import { ThemePicker } from "@/components/theme-picker";
@@ -50,6 +51,7 @@ const collaboration = [
 const business = [
   { label: "Clients", href: "/clients", icon: Building2, module: "clients", feature: "clients" },
   { label: "Marketing", href: "/marketing", icon: Megaphone, module: "clients", feature: "marketing" },
+  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations", feature: "quotations" },
 ];
 const finance = [
   { label: "Invoices", href: "/invoices", icon: FileText, module: "invoices", feature: "finance" },
@@ -62,7 +64,6 @@ const more = [
   { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll", feature: "payroll" },
   { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors", feature: "purchasing" },
   { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory", feature: "inventory" },
-  { label: "Quotations", href: "/quotations", icon: FileText, module: "quotations", feature: "quotations" },
   { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports", feature: "reports" },
   { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications", feature: "notifications" },
 ];
@@ -80,7 +81,48 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState(false);
+  const [signOutSession, setSignOutSession] = useState<string | null>(null);
+  const [signOutError, setSignOutError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  async function finishSignOut() {
+    const { error } = await authClient.signOut();
+    if (error) throw new Error(error.message ?? "Could not sign out. Try again.");
+    window.location.assign("/login");
+  }
+  async function startSignOut() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      if (canViewModule("attendance")) {
+        const attendance = await attendanceRequest("today");
+        if (attendance.activeSince) {
+          setSignOutSession(attendance.activeSince);
+          return;
+        }
+      }
+      await finishSignOut();
+    } catch (cause) {
+      setSignOutError((cause as Error).message);
+    } finally {
+      setSigningOut(false);
+    }
+  }
   const api = API_BASE_URL;
+  useEffect(() => {
+    let lastSent = 0;
+    const heartbeat = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastSent < 30_000) return;
+      lastSent = Date.now();
+      void fetch(`${API_BASE_URL}/employees/presence`, { method: "POST", credentials: "include" }).catch(() => undefined);
+    };
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 45_000);
+    document.addEventListener("visibilitychange", heartbeat);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", heartbeat);
+    };
+  }, []);
   const { data: featureFlags = {} } = useQuery<Record<string, boolean>>({
     queryKey: ["features"],
     queryFn: async () => {
@@ -261,9 +303,8 @@ export function AppShell({
             type="button"
               title="Sign out"
             aria-label="Sign out"
-              onClick={() =>
-                authClient.signOut({ fetchOptions: { onSuccess: () => window.location.assign("/login") } })
-              }
+              disabled={signingOut}
+              onClick={() => void startSignOut()}
               className="p-1"
               style={{ color: "var(--muted)" }}
             >
@@ -276,6 +317,11 @@ export function AppShell({
   );
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: "var(--bg)" }}>
+      {signOutSession && <CheckoutSummary signOut onCancel={() => setSignOutSession(null)} onSave={async (summary) => {
+        await saveCheckout(signOutSession, summary);
+        await finishSignOut();
+      }} />}
+      {signOutError && <p role="alert" className="surface fixed bottom-4 right-4 z-50 p-3 text-sm">{signOutError}</p>}
       <div className="hidden md:block">{sidebar}</div>
       {mobileOpen && (
         <>

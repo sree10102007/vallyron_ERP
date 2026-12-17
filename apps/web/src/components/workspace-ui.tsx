@@ -1,5 +1,6 @@
 "use client";
 import { API_BASE_URL } from "@/lib/api-url";
+import { HomeAttendance } from "@/components/home-attendance";
 import { quoteForDay } from "@/lib/daily-quotes";
 
 import Link from "next/link";
@@ -66,6 +67,7 @@ export function HomeWorkspace({ name }: { name?: string }) {
   return <div>
     <Heading title={name ? `Welcome, ${name}` : "Welcome to Vallyron"}
       actions={<Link href="/my-work" className={button}><Plus size={15} /> Add a todo</Link>} />
+    <HomeAttendance />
     <section aria-labelledby="daily-quote" className={`${card} mb-5 border-l-4 border-l-[var(--accent)]`}>
       <h2 id="daily-quote" className="text-xs font-medium" style={muted}>Quote of the day</h2>
       <blockquote className="mt-1.5 min-h-6 text-sm leading-6">{quote && <q>{quote}</q>}</blockquote>

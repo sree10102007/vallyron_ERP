@@ -6,6 +6,9 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { AnimatePresence, motion } from "framer-motion";
 import { Grid2X2, Plus, Users as UsersIcon, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { EmployeePresence, EmployeeSocialLinks } from "@/components/employee-social-links";
+import { RowActions } from "@/components/row-actions";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createEmployeeSchema, type CreateEmployeeInput } from "@vallyron/shared";
@@ -18,8 +21,9 @@ type Employee = {
   firstName: string;
   lastName: string;
   email: string;
-  status: string;
-  startDate: string;
+  online: boolean;
+  githubUsername: string | null;
+  linkedinUrl: string | null;
   department: string | null;
   designation: string | null;
 };
@@ -32,11 +36,23 @@ export default function EmployeesPage() {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"table" | "cards">("table");
   const qc = useQueryClient();
+  const router = useRouter();
+  const [actionError, setActionError] = useState("");
+  const archive = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await fetch(`${api}/employees/${id}`, { method: "DELETE", credentials: "include" });
+      if (!response.ok) throw new Error("Could not remove this employee from the directory.");
+    },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["employees"] }); },
+    onError: (error) => setActionError(error.message),
+  });
   const canCreate = usePermission("employees", "create"),
     canExport = usePermission("employees", "export"),
+    canEdit = usePermission("employees", "edit"),
     canDelete = usePermission("employees", "delete");
   const q = useQuery({
     queryKey: ["employees", page, search],
+    refetchInterval: 30_000,
     queryFn: async () => {
       const r = await fetch(
         `${api}/employees?page=${page}&pageSize=20&search=${encodeURIComponent(search)}`,
@@ -92,14 +108,6 @@ export default function EmployeesPage() {
     },
   });
   const cols = [
-    helper.accessor("employeeCode", {
-      header: "ID",
-      cell: (x) => (
-        <span className="font-mono text-[10px]" style={{ color: "var(--muted)" }}>
-          {x.getValue()}
-        </span>
-      ),
-    }),
     helper.accessor("firstName", {
       header: "Employee",
       cell: (x) => (
@@ -123,31 +131,24 @@ export default function EmployeesPage() {
         </Link>
       ),
     }),
-    helper.accessor("department", { header: "Department", cell: (x) => x.getValue() ?? "—" }),
-    helper.accessor("designation", { header: "Designation", cell: (x) => x.getValue() ?? "—" }),
-    helper.accessor("status", {
-      filterFn: "equalsString",
-      header: "Status",
-      cell: (x) => (
-        <span
-          className="rounded-full px-2 py-1 text-[10px] capitalize"
-          style={{
-            background: x.getValue() === "active" ? "#e8f7f1" : "var(--bg)",
-            color: x.getValue() === "active" ? "#178461" : "var(--muted)",
-          }}
-        >
-          {x.getValue()}
-        </span>
-      ),
-    }),
-    helper.accessor("startDate", {
-      header: "Start date",
-      cell: (x) =>
-        new Date(x.getValue()).toLocaleDateString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
+    helper.display({ id: "presence", header: "Presence", cell: ({ row }) => <EmployeePresence online={row.original.online} /> }),
+    helper.display({ id: "social", header: "Profiles", cell: ({ row }) => <EmployeeSocialLinks {...row.original} /> }),
+    helper.display({
+      id: "actions",
+      header: "",
+      cell: ({ row }) => {
+        const employee = row.original;
+        const name = `${employee.firstName} ${employee.lastName}`;
+        return <RowActions label={`Actions for ${name}`} actions={[
+          ...(canEdit ? [{ label: "Edit", run: () => router.push(`/employees/${employee.id}?edit=1`) }] : []),
+          ...(canDelete ? [{ label: "Delete", destructive: true, run: () => {
+            if (window.confirm(`Remove ${name} from the employee directory?`)) {
+              setActionError("");
+              archive.mutate(employee.id);
+            }
+          } }] : []),
+        ]} />;
+      },
     }),
   ];
   return (
@@ -183,6 +184,7 @@ export default function EmployeesPage() {
           )}
         </div>
       </div>
+      {actionError && <p role="alert" className="mb-3 text-sm text-rose-600">{actionError}</p>}
       {q.isError ? (
         <div className="surface p-10 text-center text-sm">
           Couldn’t load employee directory. Check API access and try again.
@@ -201,18 +203,6 @@ export default function EmployeesPage() {
           }}
           searchPlaceholder="Search employees..."
           canExport={canExport}
-          filters={[
-            {
-              id: "status",
-              label: "status",
-              options: [
-                { label: "Onboarding", value: "onboarding" },
-                { label: "Active", value: "active" },
-                { label: "Offboarding", value: "offboarding" },
-                { label: "Inactive", value: "inactive" },
-              ],
-            },
-          ]}
           bulkActions={
             canDelete
               ? [
@@ -239,12 +229,8 @@ export default function EmployeesPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {q.data?.data.map((e) => (
-            <Link
-              href={`/employees/${e.id}`}
-              key={e.id}
-              className="surface p-5 transition-transform hover:-translate-y-0.5"
-            >
-              <div className="flex items-center gap-3">
+            <article key={e.id} className="surface p-5">
+              <Link href={`/employees/${e.id}`} className="flex items-center gap-3 hover:underline">
                 <span
                   className="flex h-11 w-11 items-center justify-center rounded-full text-sm font-medium"
                   style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
@@ -260,15 +246,15 @@ export default function EmployeesPage() {
                     {e.designation}
                   </small>
                 </span>
-              </div>
+              </Link>
               <div
-                className="mt-5 flex justify-between border-t pt-4 text-xs"
+                className="mt-5 flex flex-wrap justify-between gap-2 border-t pt-4 text-xs"
                 style={{ borderColor: "var(--line)", color: "var(--muted)" }}
               >
-                <span>{e.department || "No department"}</span>
-                <span className="capitalize">{e.status}</span>
+                <EmployeePresence online={e.online} />
+                <EmployeeSocialLinks {...e} />
               </div>
-            </Link>
+            </article>
           ))}
           {!q.data?.data.length && (
             <div className="surface col-span-full flex flex-col items-center p-14 text-center">
@@ -312,6 +298,8 @@ export default function EmployeesPage() {
               <form onSubmit={form.handleSubmit((v) => save.mutate(v))} className="mt-6 space-y-4">
                 {[
                   ["employeeCode", "Employee ID"],
+                  ["githubUsername", "GitHub username"],
+                  ["linkedinUrl", "LinkedIn profile URL"],
                   ["firstName", "First name"],
                   ["lastName", "Last name"],
                   ["email", "Work email"],

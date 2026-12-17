@@ -83,14 +83,15 @@ export class FinanceService {
         throw new BadRequestException({
           error: { code: "INVALID_DISCOUNT", message: "Invoice discount can’t exceed the subtotal" },
         });
-      const invoiceDiscounts = baseRows.map((row, index) =>
-        index === baseRows.length - 1
-          ? input.discountPaise -
-            baseRows
-              .slice(0, index)
-              .reduce((sum, x) => sum + Math.round((input.discountPaise * x.base) / (subtotal || 1)), 0)
-          : Math.round((input.discountPaise * row.base) / (subtotal || 1)),
-      );
+      let cumulativeBase = 0;
+      let allocated = 0;
+      const invoiceDiscounts = baseRows.map(({ base }) => {
+        cumulativeBase += base;
+        const next = Math.round(input.discountPaise * (cumulativeBase / (subtotal || 1)));
+        const share = next - allocated;
+        allocated = next;
+        return share;
+      });
       const computed = baseRows.map((row, index) => {
         const taxable = row.base - invoiceDiscounts[index]!;
         const tax = Math.round((taxable * row.line.taxRateBps) / 10000);
@@ -98,6 +99,10 @@ export class FinanceService {
       });
       const taxTotal = computed.reduce((s, row) => s + row.tax, 0);
       const total = computed.reduce((s, row) => s + row.total, 0);
+      if (![subtotal, total, taxTotal, ...computed.flatMap(({ line, total }) => [
+        Math.round(line.quantity * 1000), line.unitPricePaise, line.discountPaise, total,
+      ])].every((value) => Number.isInteger(value) && value >= 0 && value <= 2_147_483_647))
+        throw new BadRequestException("An invoice amount or quantity is too large.");
       const number = `VLY-${day(input.issueDate).slice(2, 4)}${day(input.issueDate).slice(5, 7)}-${randomUUID().slice(0, 6).toUpperCase()}`;
       const [invoice] = await tx
         .insert(schema.invoices)
@@ -173,13 +178,40 @@ export class FinanceService {
       return { data: invoice };
     });
   }
+  async updateDraftDates(id: string, issueDate: Date, dueDate: Date, actorId: string) {
+    if (dueDate < issueDate) throw new BadRequestException("Due date must be on or after the issue date.");
+    return this.changeDraft(id, actorId, { issueDate: day(issueDate), dueDate: day(dueDate) });
+  }
+
+  async deleteDraft(id: string, actorId: string) {
+    return this.changeDraft(id, actorId, { deletedAt: new Date() });
+  }
+
+  private async changeDraft(id: string, actorId: string, changes: {
+    issueDate?: string; dueDate?: string; deletedAt?: Date;
+  }) {
+    const table = schema.invoices;
+    return db.transaction(async (tx) => {
+      const [before] = await tx.select().from(table).where(and(eq(table.id, id), isNull(table.deletedAt))).for("update");
+      if (!before) throw new NotFoundException("Invoice not found.");
+      if (before.status !== "draft" || before.paidPaise > 0)
+        throw new BadRequestException("Only unpaid draft invoices can be edited or deleted.");
+      const [after] = await tx.update(table).set({ ...changes, updatedAt: new Date() }).where(eq(table.id, id)).returning();
+      await tx.insert(schema.auditLogs).values({
+        actorId, module: "invoices", action: changes.deletedAt ? "delete" : "edit", recordId: id,
+        summary: `${changes.deletedAt ? "Deleted" : "Updated"} draft invoice ${before.invoiceNumber}`, before, after,
+      });
+      return { data: after };
+    });
+  }
+
   async sendInvoice(id: string, actorId: string) {
     return db.transaction(async (tx) => {
       const [before] = await tx
         .select()
         .from(schema.invoices)
         .where(and(eq(schema.invoices.id, id), isNull(schema.invoices.deletedAt)))
-        .limit(1);
+        .limit(1).for("update");
       if (!before)
         throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Invoice not found" } });
       if (before.status !== "draft")
@@ -209,7 +241,7 @@ export class FinanceService {
         .select()
         .from(schema.invoices)
         .where(and(eq(schema.invoices.id, id), isNull(schema.invoices.deletedAt)))
-        .limit(1);
+        .limit(1).for("update");
       if (!before)
         throw new NotFoundException({ error: { code: "NOT_FOUND", message: "Invoice not found" } });
       if (before.paidPaise > 0)
@@ -425,6 +457,22 @@ export class FinanceService {
         after: expense,
       });
       return { data: expense };
+    });
+  }
+
+  async updateExpense(id: string, input: CreateExpenseInput, actorId: string) {
+    const table = schema.expenses;
+    return db.transaction(async (tx) => {
+      const [before] = await tx.select().from(table)
+        .where(and(eq(table.id, id), isNull(table.deletedAt))).for("update");
+      if (!before) throw new NotFoundException("Expense not found.");
+      const [after] = await tx.update(table).set({
+        ...input, vendorName: input.vendorName ?? null, incurredAt: day(input.incurredAt), updatedAt: new Date(),
+      }).where(eq(table.id, id)).returning();
+      await tx.insert(schema.auditLogs).values({
+        actorId, module: "expenses", action: "edit", recordId: id, summary: "Updated expense", before, after,
+      });
+      return { data: after };
     });
   }
 

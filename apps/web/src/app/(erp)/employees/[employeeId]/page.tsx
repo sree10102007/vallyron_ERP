@@ -1,4 +1,5 @@
 "use client";
+import { EmployeeSocialLinks } from "@/components/employee-social-links";
 import { API_BASE_URL } from "@/lib/api-url";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,8 +16,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { createEmployeeSchema, type CreateEmployeeInput } from "@vallyron/shared";
 import type { z } from "zod";
@@ -26,6 +27,8 @@ const api = API_BASE_URL;
 type Employee = {
   id: string;
   employeeCode: string;
+  githubUsername: string | null;
+  linkedinUrl: string | null;
   firstName: string;
   lastName: string;
   email: string;
@@ -62,6 +65,8 @@ const inr = (p: number) =>
   );
 export default function EmployeeProfilePage() {
   const params = useParams<{ employeeId: string }>();
+  const editRequested = useSearchParams().get("edit") === "1";
+  const openedFromLink = useRef(false);
   const [tab, setTab] = useState("Personal");
   const [showSalary, setShowSalary] = useState(false);
   const [amount, setAmount] = useState("");
@@ -152,6 +157,30 @@ export default function EmployeeProfilePage() {
     URL.revokeObjectURL(url);
   }
   const e = employee.data;
+  const { reset } = profileForm;
+  const profileValues = useMemo(() => e ? {
+    employeeCode: e.employeeCode,
+    githubUsername: e.githubUsername ?? "",
+    linkedinUrl: e.linkedinUrl ?? "",
+    firstName: e.firstName,
+    lastName: e.lastName,
+    email: e.email,
+    phone: e.phone ?? "",
+    dateOfBirth: e.dateOfBirth ? new Date(`${e.dateOfBirth}T00:00:00`) : undefined,
+    address: e.address ?? "",
+    departmentId: e.departmentId ?? undefined,
+    designationId: e.designationId ?? undefined,
+    managerId: e.managerId ?? undefined,
+    status: e.status as CreateEmployeeInput["status"],
+    startDate: new Date(`${e.startDate}T00:00:00`),
+    endDate: e.endDate ? new Date(`${e.endDate}T00:00:00`) : undefined,
+  } : undefined, [e]);
+  useEffect(() => {
+    if (!editRequested || !canEditEmployee || !profileValues || openedFromLink.current) return;
+    openedFromLink.current = true;
+    reset(profileValues);
+    setEditOpen(true);
+  }, [canEditEmployee, editRequested, profileValues, reset]);
   const tabs = ["Personal", "Job", "Salary", "Documents", "Attendance", "Leave"];
   return (
     <div>
@@ -192,24 +221,7 @@ export default function EmployeeProfilePage() {
             </div>
             {canEditEmployee && (
               <button
-                onClick={() => {
-                  profileForm.reset({
-                    employeeCode: e.employeeCode,
-                    firstName: e.firstName,
-                    lastName: e.lastName,
-                    email: e.email,
-                    phone: e.phone ?? "",
-                    dateOfBirth: e.dateOfBirth ? new Date(`${e.dateOfBirth}T00:00:00`) : undefined,
-                    address: e.address ?? "",
-                    departmentId: e.departmentId ?? undefined,
-                    designationId: e.designationId ?? undefined,
-                    managerId: e.managerId ?? undefined,
-                    status: e.status as CreateEmployeeInput["status"],
-                    startDate: new Date(`${e.startDate}T00:00:00`),
-                    endDate: e.endDate ? new Date(`${e.endDate}T00:00:00`) : undefined,
-                  });
-                  setEditOpen(true);
-                }}
+                onClick={() => { reset(profileValues); setEditOpen(true); }}
                 className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
                 style={{ borderColor: "var(--line)" }}
               >
@@ -238,6 +250,7 @@ export default function EmployeeProfilePage() {
             {tab === "Personal" ? (
               <div className="surface p-5">
                 <h2 className="text-sm font-semibold">Personal information</h2>
+                <div className="mt-3"><EmployeeSocialLinks {...e} /></div>
                 <div className="mt-5 grid gap-5 sm:grid-cols-2">
                   {[
                     ["Work email", e.email],
@@ -550,7 +563,7 @@ export default function EmployeeProfilePage() {
             <motion.section initial={{ x: 480 }} animate={{ x: 0 }} exit={{ x: 480 }} className="h-full w-full max-w-[520px] overflow-y-auto bg-[var(--panel)] p-6 shadow-2xl">
               <div className="flex items-start justify-between"><div><p className="text-xs" style={{ color: "var(--muted)" }}>People</p><h2 className="mt-1 text-xl font-semibold">Edit employee profile</h2></div><button onClick={() => setEditOpen(false)} aria-label="Close edit profile"><X size={17} /></button></div>
               <form onSubmit={profileForm.handleSubmit((values) => saveProfile.mutate(values))} className="mt-6 space-y-4">
-                {([["employeeCode", "Employee ID"], ["firstName", "First name"], ["lastName", "Last name"], ["email", "Work email"], ["phone", "Phone"]] as const).map(([field, label]) => <label key={field} className="block text-xs font-medium">{label}<input {...profileForm.register(field)} className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs" style={{ borderColor: "var(--line)" }} />{profileForm.formState.errors[field] && <small className="text-rose-600">{profileForm.formState.errors[field]?.message}</small>}</label>)}
+                {([["employeeCode", "Employee ID"], ["firstName", "First name"], ["lastName", "Last name"], ["email", "Work email"], ["phone", "Phone"], ["githubUsername", "GitHub username"], ["linkedinUrl", "LinkedIn profile URL"]] as const).map(([field, label]) => <label key={field} className="block text-xs font-medium">{label}<input {...profileForm.register(field)} className="mt-2 h-10 w-full rounded-lg border bg-transparent px-3 text-xs" style={{ borderColor: "var(--line)" }} />{profileForm.formState.errors[field] && <small className="text-rose-600">{profileForm.formState.errors[field]?.message}</small>}</label>)}
                 <label className="block text-xs font-medium">Department<select {...profileForm.register("departmentId")} className="mt-2 h-10 w-full rounded-lg border bg-[var(--panel)] px-3 text-xs" style={{ borderColor: "var(--line)" }}><option value="">Unassigned</option>{references.data?.data.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                 <label className="block text-xs font-medium">Designation<select {...profileForm.register("designationId")} className="mt-2 h-10 w-full rounded-lg border bg-[var(--panel)] px-3 text-xs" style={{ borderColor: "var(--line)" }}><option value="">Unassigned</option>{references.data?.data.designations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                 <label className="block text-xs font-medium">Employment status<select {...profileForm.register("status")} className="mt-2 h-10 w-full rounded-lg border bg-[var(--panel)] px-3 text-xs" style={{ borderColor: "var(--line)" }}>{["onboarding", "active", "offboarding", "inactive"].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>

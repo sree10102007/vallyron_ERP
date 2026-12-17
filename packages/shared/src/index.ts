@@ -62,12 +62,27 @@ export const createClientDocumentSchema = z.object({ name: z.string().trim().min
 export const createEmployeeDocumentSchema = z.object({
   documentType: z.string().trim().min(2).max(80),
 });
+const githubUsername = z.string().trim().max(39).regex(
+  /^[a-z\d]+(?:-[a-z\d]+)*$/i, "Enter a GitHub username.",
+);
+const linkedinUrl = z.string().trim().max(300).refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && ["linkedin.com", "www.linkedin.com"].includes(url.hostname)
+      && !url.username && !url.password && !url.port && /^\/in\/[a-z\d%_-]+\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}, "Enter a LinkedIn profile URL, such as https://www.linkedin.com/in/name.");
+
 export const createEmployeeSchema = z.object({
   employeeCode: z.string().trim().min(1).max(32),
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   email: z.string().email(),
   phone: z.string().trim().max(30).optional(),
+  githubUsername: z.union([githubUsername, z.literal("")]).optional(),
+  linkedinUrl: z.union([linkedinUrl, z.literal("")]).optional(),
   dateOfBirth: z.preprocess((value) => (value === "" ? undefined : value), z.coerce.date().optional()),
   address: z.string().trim().max(1000).optional(),
   departmentId: idSchema.optional(),
@@ -78,19 +93,23 @@ export const createEmployeeSchema = z.object({
   endDate: z.preprocess((value) => (value === "" ? undefined : value), z.coerce.date().optional()),
 });
 export const createInvoiceLineSchema = z.object({
-  description: z.string().trim().min(1).max(500),
-  quantity: z.number().positive(),
+  description: z.string().trim().min(1, "Enter a description for each line item.").max(500),
+  quantity: z.number().positive("Enter a quantity greater than zero."),
   unitPricePaise: moneyPaiseSchema,
   discountPaise: moneyPaiseSchema.default(0),
   taxRateBps: z.number().int().min(0).max(10000).default(0),
 });
-export const createInvoiceSchema = z.object({
-  clientId: idSchema,
+export const invoiceDatesSchema = z.object({
   issueDate: z.coerce.date(),
   dueDate: z.coerce.date(),
+});
+export const createInvoiceSchema = invoiceDatesSchema.extend({
+  clientId: idSchema,
   placeOfSupply: z.string().length(2),
   discountPaise: moneyPaiseSchema.default(0),
   lines: z.array(createInvoiceLineSchema).min(1),
+}).refine((value) => value.dueDate >= value.issueDate, {
+  message: "Due date must be on or after the issue date.", path: ["dueDate"],
 });
 export const createPaymentSchema = z.object({
   clientId: idSchema,

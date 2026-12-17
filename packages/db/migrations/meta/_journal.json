@@ -71,6 +71,20 @@
       "when": 1797524270215,
       "tag": "0009_custom_message_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797531705712,
+      "tag": "0010_attendance_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797533569804,
+      "tag": "0011_payroll_payments_people_presence",
+      "breakpoints": true
     }
   ]
 }

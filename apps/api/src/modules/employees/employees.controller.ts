@@ -1,3 +1,5 @@
+import { db, schema } from "@vallyron/db";
+import { and, eq } from "drizzle-orm";
 import {
   Body,
   BadRequestException,
@@ -26,13 +28,19 @@ import {
 import type { Request } from "express";
 import { RequirePermission } from "../../common/access.guard.js";
 import { EmployeesService } from "./employees.service.js";
-type UserRequest = Request & { userId: string };
+type UserRequest = Request & { userId: string; sessionId: string };
 @Controller("employees")
 export class EmployeesController {
   constructor(@Inject(EmployeesService) private readonly employees: EmployeesService) {}
   @Get() @RequirePermission("employees", "view") list(@Query() query: Record<string, unknown>) {
     const q = paginationSchema.parse(query);
     return this.employees.list(q.page, q.pageSize, q.search);
+  }
+  @Post("presence")
+  async presence(@Req() req: UserRequest) {
+    await db.update(schema.authSessions).set({ lastSeenAt: new Date() })
+      .where(and(eq(schema.authSessions.id, req.sessionId), eq(schema.authSessions.userId, req.userId)));
+    return { data: { success: true } };
   }
   @Get("reference-data") @RequirePermission("employees", "view") refs() {
     return this.employees.referenceData();

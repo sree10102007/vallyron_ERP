@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Query,
@@ -17,6 +18,7 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import {
   createExpenseSchema,
   createInvoiceSchema,
+  invoiceDatesSchema,
   createPaymentSchema,
   paginationSchema,
 } from "@vallyron/shared";
@@ -43,6 +45,15 @@ export class FinanceController {
     @Req() req: UserRequest,
   ) {
     return this.finance.createInvoice(createInvoiceSchema.parse(body), req.userId);
+  }
+  @Patch("invoices/:id") @RequirePermission("invoices", "edit")
+  updateDraftInvoice(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: UserRequest) {
+    const { issueDate, dueDate } = invoiceDatesSchema.parse(body);
+    return this.finance.updateDraftDates(id, issueDate, dueDate, req.userId);
+  }
+  @Delete("invoices/:id") @RequirePermission("invoices", "delete")
+  deleteDraftInvoice(@Param("id", ParseUUIDPipe) id: string, @Req() req: UserRequest) {
+    return this.finance.deleteDraft(id, req.userId);
   }
   @Post("invoices/:id/pdf") @RequirePermission("invoices", "export") async invoicePdf(
     @Param("id", ParseUUIDPipe) id: string,
@@ -135,6 +146,10 @@ export class FinanceController {
         error: { code: "MISSING_FILE", message: "Choose a receipt file to upload" },
       });
     return this.finance.attachExpenseReceipt(id, file, req.userId);
+  }
+  @Patch("expenses/:id") @RequirePermission("expenses", "edit")
+  updateExpense(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: UserRequest) {
+    return this.finance.updateExpense(id, createExpenseSchema.parse(body), req.userId);
   }
   @Delete("expenses/:id") @RequirePermission("expenses", "delete") removeExpense(
     @Param("id", ParseUUIDPipe) id: string,

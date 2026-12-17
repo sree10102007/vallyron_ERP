@@ -20,7 +20,7 @@ export const PERMISSION = "permission";
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 export const RequirePermission = (module: string, action: string) =>
   SetMetadata(PERMISSION, { module, action } satisfies Rule);
-type AuthenticatedRequest = Request & { userId?: string };
+type AuthenticatedRequest = Request & { userId?: string; sessionId?: string };
 
 @Injectable()
 export class AccessGuard implements CanActivate {
@@ -33,6 +33,7 @@ export class AccessGuard implements CanActivate {
     if (!session)
       throw new UnauthorizedException({ error: { code: "UNAUTHENTICATED", message: "Sign in to continue" } });
     req.userId = session.user.id;
+    req.sessionId = session.session.id;
     const rule = this.reflector.getAllAndOverride<Rule>(PERMISSION, [
       context.getHandler(),
       context.getClass(),
