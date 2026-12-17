@@ -14,9 +14,14 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await authClient.signIn.email({ email, password, callbackURL: "/home" });
-    if (error) setError(error.message ?? "Sign in failed");
-    setBusy(false);
+    try {
+      const { error } = await authClient.signIn.email({ email, password, callbackURL: "/home" });
+      if (error) setError(error.message ?? "Sign in failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sign in failed");
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <main className="flex min-h-screen">
