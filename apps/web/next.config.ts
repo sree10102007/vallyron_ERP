@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   transpilePackages: ["@vallyron/shared", "@vallyron/db"],
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "framer-motion"],
+  },
   webpack(config) {
     config.resolve.extensionAlias = {
       ...config.resolve.extensionAlias,
