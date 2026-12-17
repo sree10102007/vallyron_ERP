@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export function DataTable<T extends { id: string }>({
   data,
@@ -52,6 +52,20 @@ export function DataTable<T extends { id: string }>({
   const [filter, setFilter] = useState("");
   const [showColumns, setShowColumns] = useState(false);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+
+  function updateSearch(value: string) {
+    setFilter(value);
+    clearTimeout(searchTimer.current);
+    if (!onSearch) return;
+    if (!value) {
+      onSearch("");
+      return;
+    }
+    searchTimer.current = setTimeout(() => onSearch(value), 250);
+  }
+
   const allColumns = useMemo<ColumnDef<T, any>[]>(
     () => [
       {
@@ -84,7 +98,7 @@ export function DataTable<T extends { id: string }>({
   const table = useReactTable({
     data,
     columns: allColumns,
-    state: { sorting, rowSelection: picked, globalFilter: filter },
+    state: { sorting, rowSelection: picked, globalFilter: onSearch ? "" : filter },
     onGlobalFilterChange: setFilter,
     onSortingChange: setSorting,
     onRowSelectionChange: setPicked,
@@ -94,6 +108,7 @@ export function DataTable<T extends { id: string }>({
     getPaginationRowModel: getPaginationRowModel(),
     manualPagination: page !== undefined,
     rowCount: total,
+    getRowId: (row) => row.id,
     enableRowSelection: true,
   });
   const exportCSV = () => {
@@ -124,7 +139,7 @@ export function DataTable<T extends { id: string }>({
   const selected = table.getSelectedRowModel().rows.length;
   const pages = Math.max(
     1,
-    Math.ceil((total ?? data.length) / (pageSize ?? table.getState().pagination.pageSize)),
+    page === undefined ? table.getPageCount() : Math.ceil((total ?? data.length) / (pageSize ?? table.getState().pagination.pageSize)),
   );
   return (
     <div className="surface overflow-hidden">
@@ -140,18 +155,15 @@ export function DataTable<T extends { id: string }>({
           <input
             placeholder={searchPlaceholder}
             value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              onSearch?.(e.target.value);
-            }}
+            aria-label={searchPlaceholder}
+            onChange={(e) => updateSearch(e.target.value)}
             className="w-full bg-transparent text-xs text-[var(--text)] outline-none"
           />
           {filter && (
             <button
-              onClick={() => {
-                setFilter("");
-                onSearch?.("");
-              }}
+              type="button"
+              aria-label="Clear search"
+              onClick={() => updateSearch("")}
             >
               <X size={14} />
             </button>
@@ -248,7 +260,7 @@ export function DataTable<T extends { id: string }>({
               <tr key={group.id}>
                 {group.headers.map((header) => (
                   <th key={header.id} className="whitespace-nowrap px-4 py-3 font-medium">
-                    <button
+                    {header.column.getCanSort() ? <button
                       onClick={header.column.getToggleSortingHandler()}
                       className="inline-flex items-center gap-1.5"
                     >
@@ -261,7 +273,7 @@ export function DataTable<T extends { id: string }>({
                         ) : (
                           <ChevronsUpDown size={12} />
                         ))}
-                    </button>
+                    </button> : flexRender(header.column.columnDef.header, header.getContext())}
                   </th>
                 ))}
               </tr>
@@ -284,7 +296,7 @@ export function DataTable<T extends { id: string }>({
           </tbody>
         </table>
       </div>
-      {data.length === 0 ? (
+      {table.getRowModel().rows.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="text-sm font-medium">Nothing here yet</p>
           <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
@@ -297,13 +309,14 @@ export function DataTable<T extends { id: string }>({
           style={{ borderColor: "var(--line)" }}
         >
           <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-            {total !== undefined ? `${total.toLocaleString("en-IN")} records` : `${data.length} records`}
+            {total !== undefined ? `${total.toLocaleString("en-IN")} records` : `${table.getFilteredRowModel().rows.length} records`}
           </span>
           <div className="flex items-center gap-2">
             <span className="text-[11px]" style={{ color: "var(--muted)" }}>
               Page {page ?? table.getState().pagination.pageIndex + 1} of {pages}
             </span>
             <button
+              aria-label="Previous page"
               disabled={(page ?? table.getState().pagination.pageIndex + 1) <= 1}
               onClick={() => (onPageChange ? onPageChange((page ?? 1) - 1) : table.previousPage())}
               className="rounded-md border p-1.5 disabled:opacity-30"
@@ -312,6 +325,7 @@ export function DataTable<T extends { id: string }>({
               <ChevronLeft size={14} />
             </button>
             <button
+              aria-label="Next page"
               disabled={(page ?? table.getState().pagination.pageIndex + 1) >= pages}
               onClick={() => (onPageChange ? onPageChange((page ?? 1) + 1) : table.nextPage())}
               className="rounded-md border p-1.5 disabled:opacity-30"

@@ -44,8 +44,8 @@ export default function ExpensesPage() {
     canEdit = usePermission("expenses", "edit");
   const list = useQuery({
     queryKey: ["expenses", page, search],
-    queryFn: async () => {
-      const r = await fetch(`${api}/expenses?page=${page}&pageSize=20`, { credentials: "include" });
+    queryFn: async ({ signal }) => {
+      const r = await fetch(`${api}/expenses?page=${page}&pageSize=20&search=${encodeURIComponent(search)}`, { credentials: "include", signal });
       if (!r.ok) throw Error();
       return (await r.json()) as Page;
     },
@@ -196,7 +196,10 @@ export default function ExpensesPage() {
         pageSize={20}
         total={list.data?.meta.total ?? 0}
         onPageChange={setPage}
-        onSearch={setSearch}
+        onSearch={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
         searchPlaceholder="Search expenses..."
         canExport={canExport}
         filters={[

@@ -496,6 +496,8 @@ export const tasks = pgTable("tasks", {
   id: uuid("id").defaultRandom().primaryKey(),
   projectId: uuid("project_id")
     .references(() => projects.id, { onDelete: "set null" }),
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+  kind: varchar("kind", { length: 60 }).notNull().default("work"),
   assigneeId: uuid("assignee_id").references(() => employees.id),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   title: varchar("title", { length: 200 }).notNull(),
@@ -612,6 +614,14 @@ export const workUpdates = pgTable(
   },
   (t) => [index("work_updates_author_idx").on(t.authorId, t.createdAt), index("work_updates_project_idx").on(t.projectId, t.createdAt)],
 );
+export const messageChannels = pgTable("message_channels", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: varchar("name", { length: 60 }).notNull(),
+  nameKey: varchar("name_key", { length: 120 }).notNull(),
+  description: varchar("description", { length: 200 }),
+  ...timestamps,
+}, (t) => [uniqueIndex("message_channels_name_uq").on(t.nameKey)]);
+
 export const teamMessages = pgTable(
   "team_messages",
   {
@@ -620,10 +630,11 @@ export const teamMessages = pgTable(
     recipientId: uuid("recipient_id").references(() => users.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
     channel: varchar("channel", { length: 40 }).notNull().default("team"),
+    channelId: uuid("channel_id").references(() => messageChannels.id, { onDelete: "cascade" }),
     body: text("body").notNull(),
     ...timestamps,
   },
-  (t) => [index("team_messages_channel_idx").on(t.channel, t.createdAt), index("team_messages_direct_idx").on(t.authorId, t.recipientId, t.createdAt)],
+  (t) => [index("team_messages_channel_idx").on(t.channel, t.createdAt), index("team_messages_custom_channel_idx").on(t.channelId, t.createdAt), index("team_messages_direct_idx").on(t.authorId, t.recipientId, t.createdAt)],
 );
 export const marketingActivities = pgTable(
   "marketing_activities",

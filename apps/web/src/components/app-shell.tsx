@@ -95,6 +95,7 @@ export function AppShell({
     { id: string; title: string; body: string | null; href: string | null; readAt: string | null }[]
   >({
     queryKey: ["notifications"],
+    refetchInterval: 15_000,
     queryFn: async () => {
       const response = await fetch(`${api}/notifications`, { credentials: "include" });
       if (!response.ok) throw new Error("Could not load notifications");
@@ -212,6 +213,8 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
+                prefetch={primary.some((item) => item.href === href) ? undefined : false}
+                aria-current={path === href ? "page" : undefined}
                 title={collapsed ? label : undefined}
                 onClick={() => setMobileOpen(false)}
                 className="mb-1 flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors"
@@ -231,8 +234,8 @@ export function AppShell({
         ))}
       </nav>
       <div className="space-y-1">
-        {canViewModule("settings") && <Link href="/settings" className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path === "/settings" ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Settings</span>}</Link>}
-        <Link href="/settings/features" className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path.startsWith("/settings/features") ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Features & preferences</span>}</Link>
+        {canViewModule("settings") && <Link href="/settings" aria-label="Settings" onClick={() => setMobileOpen(false)} className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path === "/settings" ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Settings</span>}</Link>}
+        <Link href="/settings/features" aria-label="Features & preferences" onClick={() => setMobileOpen(false)} className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path.startsWith("/settings/features") ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Features & preferences</span>}</Link>
       </div>
       <div className="mt-2 flex items-center gap-2 rounded-xl p-2" style={{ background: "var(--bg)" }}>
         <div
@@ -292,14 +295,15 @@ export function AppShell({
           className="flex h-[62px] shrink-0 items-center gap-3 px-4 shadow-[0_1px_12px_rgba(48,40,32,.035)] sm:px-7"
           style={{ background: "var(--panel)" }}
         >
-          <button className="md:hidden" onClick={() => setMobileOpen(true)}>
+          <button className="md:hidden" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
             <Menu size={19} />
           </button>
           <div className="flex flex-1 items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
             <Link href="/home" className="hover:underline">Workspace</Link>
             <span>/</span>
             <span className="font-medium capitalize" style={{ color: "var(--text)" }}>
-              {path.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ") || "Overview"}
+              {nav.find((item) => item.href === path)?.label ??
+                nav.find((item) => path.startsWith(`${item.href}/`))?.label ?? "Workspace"}
             </span>
           </div>
 
@@ -310,6 +314,7 @@ export function AppShell({
               className="relative rounded-lg p-2 hover:bg-black/5 dark:hover:bg-white/5"
               title="Notifications"
               aria-label="Notifications"
+              aria-expanded={notice}
             >
               <Bell size={17} />
               {notifications.some((item) => !item.readAt) && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}

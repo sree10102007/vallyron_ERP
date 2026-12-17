@@ -1,7 +1,11 @@
 "use client";
 import { API_BASE_URL } from "@/lib/api-url";
+import { quoteForDay } from "@/lib/daily-quotes";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePermission } from "@/lib/permissions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, Circle, CircleCheck, Clock3, FolderKanban, MessageSquareText, Plus, Send, Users } from "lucide-react";
 
@@ -34,7 +38,20 @@ function Status({ value }: { value: string }) {
 }
 function ErrorLine({ message }: { message: string }) { return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{message}</p>; }
 
-export function HomeWorkspace() {
+export function HomeWorkspace({ name }: { name?: string }) {
+  const [quote, setQuote] = useState("");
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function refreshQuote() {
+      const now = new Date();
+      setQuote(quoteForDay(now));
+      const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(refreshQuote, nextDay.getTime() - now.getTime());
+    }
+    refreshQuote();
+    return () => clearTimeout(timer);
+  }, []);
+
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,26 +63,31 @@ export function HomeWorkspace() {
     try { await api("/activity", { method: "POST", body: JSON.stringify({ summary: values.get("summary"), kind: values.get("kind"), body: values.get("body") || undefined }) }); form.reset(); await refresh(); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  if (!data && !error) return <div className="py-16 text-center text-sm" style={muted}>Loading your workspace…</div>;
   return <div>
-    <Heading title="Home" description="Your work, team updates and the next things that need your attention." actions={<Link href="/my-work" className={button}><Plus size={15}/> Add a todo</Link>} />
+    <Heading title={name ? `Welcome, ${name}` : "Welcome to Vallyron"}
+      actions={<Link href="/my-work" className={button}><Plus size={15} /> Add a todo</Link>} />
+    <section aria-labelledby="daily-quote" className={`${card} mb-5 border-l-4 border-l-[var(--accent)]`}>
+      <h2 id="daily-quote" className="text-xs font-medium" style={muted}>Quote of the day</h2>
+      <blockquote className="mt-1.5 min-h-6 text-sm leading-6">{quote && <q>{quote}</q>}</blockquote>
+    </section>
+    {!data && !error && <p role="status" className="py-12 text-center text-sm" style={muted}>Loading your workspace…</p>}
     {error && <div className="mb-4"><ErrorLine message={error}/></div>}
     {data && <>
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <Link href="/my-work" className={`${card} flex items-center gap-3 transition hover:bg-black/[.02] dark:hover:bg-white/[.02]`}><span className="rounded-lg p-2" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><CircleCheck size={18}/></span><span><span className="block text-xl font-semibold">{data.openTaskCount}</span><span className="text-xs" style={muted}>Open items assigned to you</span></span></Link>
-        <Link href="/messages" className={`${card} flex items-center gap-3 transition hover:bg-black/[.02] dark:hover:bg-white/[.02]`}><span className="rounded-lg p-2" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><MessageSquareText size={18}/></span><span><span className="block text-xl font-semibold">{data.messages.length}</span><span className="text-xs" style={muted}>Team and project conversations</span></span></Link>
+        <Link href="/messages" className={`${card} flex items-center gap-3 transition hover:bg-black/[.02] dark:hover:bg-white/[.02]`}><span className="rounded-lg p-2" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><MessageSquareText size={18}/></span><span><span className="block text-xl font-semibold">{data.messages.length}</span><span className="text-xs" style={muted}>Recent messages</span></span></Link>
         <div className={`${card} flex items-center gap-3`}><span className="rounded-lg p-2" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><Bell size={18}/></span><span><span className="block text-xl font-semibold">{data.unreadCount}</span><span className="text-xs" style={muted}>Unread notifications</span></span></div>
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,.85fr)]">
         <div className="space-y-4">
           <section className={card}>
             <div className="mb-4 flex items-center justify-between"><div><h2 className="text-sm font-semibold">Your open work</h2><p className="mt-1 text-xs" style={muted}>The next actions assigned to you</p></div><Link href="/my-work" className="text-xs font-medium" style={{ color: "var(--accent)" }}>View all <ArrowRight className="ml-1 inline" size={13}/></Link></div>
-            {data.tasks.length ? <div className="divide-y" style={{ borderColor: "var(--line)" }}>{data.tasks.filter((x: Row) => x.status !== "done").slice(0, 7).map((task: Row) => <Link key={task.id} href={task.projectId ? `/projects/${task.projectId}` : "/my-work"} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"><Circle size={16} style={{ color: "var(--muted)" }}/><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{task.title}</span><span className="mt-1 block truncate text-xs" style={muted}>{task.projectName ?? "Personal todo"}{task.dueDate ? ` · Due ${dateLabel(task.dueDate)}` : ""}</span></span><Status value={task.status}/></Link>)}</div> : <Empty title="You’re clear for now" detail="New work assigned to you will show up here."/>}
+            {data.tasks.length ? <div className="divide-y" style={{ borderColor: "var(--line)" }}>{data.tasks.map((task: Row) => <Link key={task.id} href={`/my-work?task=${task.id}`} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"><Circle size={16} style={{ color: "var(--muted)" }}/><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{task.title}</span><span className="mt-1 block truncate text-xs" style={muted}>{task.projectName ?? "Personal todo"}{task.dueDate ? ` · Due ${dateLabel(task.dueDate)}` : ""}</span></span><Status value={task.status}/></Link>)}</div> : <Empty title="You’re clear for now" detail="New work assigned to you will show up here."/>}
           </section>
           <section className={card}>
             <div className="mb-4"><h2 className="text-sm font-semibold">Your recent activity</h2><p className="mt-1 text-xs" style={muted}>A running record of what you’ve moved forward</p></div>
             <form onSubmit={(e) => { e.preventDefault(); void postUpdate(e.currentTarget); }} className="mb-4 rounded-lg border p-3" style={{ borderColor: "var(--line)" }}>
-              <div className="flex flex-col gap-2 sm:flex-row"><input name="summary" required maxLength={200} placeholder="What did you move forward today?" className={`${field} flex-1`}/><select name="kind" className={`${field} sm:w-36`}><option value="update">Progress</option><option value="blocker">Blocker</option><option value="decision">Decision</option><option value="note">Note</option></select><button disabled={busy} className={button}><Send size={14}/> Post</button></div>
+              <div className="flex flex-col gap-2 sm:flex-row"><input name="summary" aria-label="Update summary" required maxLength={200} placeholder="What did you move forward today?" className={`${field} flex-1`}/><select name="kind" aria-label="Update type" className={`${field} sm:w-36`}><option value="update">Progress</option><option value="blocker">Blocker</option><option value="decision">Decision</option><option value="note">Note</option></select><button disabled={busy} className={button}><Send size={14}/> Post</button></div>
               {error && <div className="mt-3"><ErrorLine message={error}/></div>}
             </form>
             {data.activities.length ? <div className="space-y-4">{data.activities.slice(0, 6).map((item: Row) => <div key={item.id} className="flex gap-3"><span className="mt-0.5 rounded-full p-1.5" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><Activity size={14}/></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{item.summary}</p><time className="text-[11px]" style={muted}>{timeLabel(item.createdAt)}</time></div>{item.body && <p className="mt-1 text-xs leading-5" style={muted}>{item.body}</p>}{item.projectName && <p className="mt-1 text-[11px]" style={{ color: "var(--accent)" }}>{item.projectName}</p>}</div></div>)}</div> : <Empty title="Your timeline starts here" detail="Post a short progress update, decision or blocker as you work."/>}
@@ -84,19 +106,240 @@ export function HomeWorkspace() {
   </div>;
 }
 
+type AssignmentOption = { id: string; name: string };
+type Assignment = {
+  id: string;
+  title: string;
+  description: string | null;
+  kind: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  assigneeName: string | null;
+  assignedToMe: boolean;
+};
+
+const builtInTaskLabels: Record<string, string> = {
+  work: "General task",
+  call: "Call",
+  email: "Email",
+  meeting: "Meeting",
+  follow_up: "Follow-up",
+};
+function taskTypeLabel(kind: string) {
+  return Object.hasOwn(builtInTaskLabels, kind) ? builtInTaskLabels[kind] : kind;
+}
+
 export function MyWorkWorkspace() {
-  const [tasks, setTasks] = useState<Row[]>([]); const [projects, setProjects] = useState<Row[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [filter, setFilter] = useState("open");
-  const refresh = useCallback(async () => { const [t, p] = await Promise.all([api("/tasks?scope=mine"), api("/projects")]); setTasks(t.data); setProjects(p.data); }, []);
-  useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, [refresh]);
-  async function addTask(form: HTMLFormElement) { const f = new FormData(form); setBusy(true); setError(""); try { await api("/me/tasks", { method: "POST", body: JSON.stringify({ title: f.get("title"), description: f.get("description") || undefined, projectId: f.get("projectId") || null, dueDate: f.get("dueDate") || null, priority: f.get("priority") }) }); form.reset(); await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
-  async function setStatus(id: string, status: string) { try { await api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); await refresh(); } catch (e) { setError((e as Error).message); } }
-  const visible = tasks.filter((task) => filter === "all" || (filter === "open" ? task.status !== "done" : task.status === "done"));
-  return <div><Heading title="My work" description="Keep your personal priorities and project assignments in one place." actions={<Link className={secondaryButton} href="/activity"><Activity size={15}/> Log progress</Link>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,.8fr)]"><section className={card}><div className="mb-4 flex items-center justify-between"><div><h2 className="text-sm font-semibold">Todos and assignments</h2><p className="mt-1 text-xs" style={muted}>{tasks.filter((x) => x.status !== "done").length} open · {tasks.filter((x) => x.status === "done").length} completed</p></div><select value={filter} onChange={(e) => setFilter(e.target.value)} className={`${field} h-8 w-32`}><option value="open">Open</option><option value="done">Completed</option><option value="all">Everything</option></select></div>
-      {visible.length ? <div className="divide-y" style={{ borderColor: "var(--line)" }}>{visible.map((task) => <div key={task.id} className="flex items-center gap-3 py-3 first:pt-0"><select aria-label={`Status for ${task.title}`} value={task.status} onChange={(e) => void setStatus(task.id, e.target.value)} className="h-8 max-w-[132px] rounded-lg border bg-transparent px-2 text-xs"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="done">Done</option></select><span className="min-w-0 flex-1"><span className={`block truncate text-sm font-medium ${task.status === "done" ? "line-through opacity-60" : ""}`}>{task.title}</span><span className="mt-1 block text-xs" style={muted}>{task.projectName ?? "Personal todo"} · {dateLabel(task.dueDate)}</span></span><span className="hidden rounded-full px-2 py-1 text-[10px] capitalize sm:inline" style={{ background: "var(--bg)", color: "var(--muted)" }}>{task.priority}</span></div>)}</div> : <Empty title={filter === "done" ? "Nothing completed yet" : "No work assigned"} detail="Add a personal todo or ask a teammate to assign you a project task."/>}
-    </section><section className={card}><h2 className="text-sm font-semibold">Add a todo</h2><p className="mt-1 text-xs" style={muted}>Create a personal action or attach it to a project.</p>
-      <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); void addTask(e.currentTarget); }}><label className="block text-xs font-medium">What needs to get done?<input required name="title" maxLength={200} placeholder="e.g. Send the project brief" className={`${field} mt-1.5`}/></label><label className="block text-xs font-medium">Project (optional)<select name="projectId" className={`${field} mt-1.5`}><option value="">Personal</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><div className="grid grid-cols-2 gap-3"><label className="block text-xs font-medium">Due date<input name="dueDate" type="date" className={`${field} mt-1.5`}/></label><label className="block text-xs font-medium">Priority<select name="priority" className={`${field} mt-1.5`}><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option></select></label></div><label className="block text-xs font-medium">Details<textarea name="description" rows={3} className={`${field} mt-1.5 h-auto py-2`} placeholder="Add context that will help you finish it."/></label><button disabled={busy} className={button}><Plus size={15}/> Add todo</button></form>
-    </section></div></div>;
+  const params = useSearchParams();
+  const focus = params.get("task");
+  const clientPreset = params.get("client") ?? "";
+  const kindPreset = params.get("kind");
+  const [kind, setKind] = useState(kindPreset === "call" ? "Call" : "");
+  const [filter, setFilter] = useState("open");
+  const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const canAssign = usePermission("projects", "create");
+  const canViewClients = usePermission("clients", "view");
+
+  const tasksQuery = useQuery({
+    queryKey: ["my-work", focus],
+    queryFn: async ({ signal }): Promise<Assignment[]> =>
+      (await api(`/tasks?scope=mine${focus ? `&focus=${encodeURIComponent(focus)}` : ""}`, { signal })).data,
+    refetchInterval: 15_000,
+  });
+  const projectsQuery = useQuery({
+    queryKey: ["assignment-projects"],
+    queryFn: async ({ signal }): Promise<AssignmentOption[]> => (await api("/projects", { signal })).data,
+  });
+  const assigneesQuery = useQuery({
+    queryKey: ["task-assignees"],
+    queryFn: async ({ signal }): Promise<AssignmentOption[]> => (await api("/task-assignees", { signal })).data,
+    enabled: canAssign,
+  });
+  const typesQuery = useQuery({
+    queryKey: ["frequent-task-types"],
+    queryFn: async ({ signal }): Promise<{ name: string; uses: number }[]> =>
+      (await api("/task-types", { signal })).data,
+  });
+  const clientsQuery = useQuery({
+    queryKey: ["task-clients"],
+    queryFn: async ({ signal }): Promise<AssignmentOption[]> => (await api("/task-clients", { signal })).data,
+    enabled: canAssign && canViewClients,
+  });
+  const tasks = tasksQuery.data ?? [];
+  const visible = tasks.filter((task) => {
+    if (task.id === focus || filter === "all") return true;
+    if (filter === "sent") return !!task.assigneeName && !task.assignedToMe;
+    return filter === "done" ? task.status === "done" : task.status !== "done" && (!task.assigneeName || task.assignedToMe);
+  });
+
+  async function addTask(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const assigneeId = values.get("assigneeId") || null;
+    const clientId = values.get("clientId") || null;
+    const label = kind.trim();
+    const taskKind = Object.entries(builtInTaskLabels)
+      .find(([, name]) => name.toLowerCase() === label.toLowerCase())?.[0] ?? (label || "work");
+    setBusy(true);
+    setError("");
+    setConfirmation("");
+    try {
+      await api(canAssign && (assigneeId || clientId) ? "/tasks" : "/me/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          title: values.get("title"),
+          description: values.get("description") || null,
+          kind: taskKind,
+          assigneeId,
+          assignToSelf: !assigneeId,
+          clientId,
+          projectId: values.get("projectId") || null,
+          dueDate: values.get("dueDate") || null,
+          priority: values.get("priority"),
+        }),
+      });
+      form.reset();
+      setKind("");
+      void typesQuery.refetch();
+      if (assigneeId) setFilter("sent");
+      else setFilter("open");
+      const assignee = assigneesQuery.data?.find((person) => person.id === assigneeId);
+      setConfirmation(assignee ? `Assigned to ${assignee.name}.` : "Work added.");
+      await tasksQuery.refetch();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setStatus(id: string, status: string) {
+    setUpdating(id);
+    setError("");
+    try {
+      await api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await tasksQuery.refetch();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setUpdating(null);
+    }
+  }
+
+  return <div>
+    <Heading title="My work" description="Manage the work assigned to you and follow up on work you’ve delegated." />
+    {error && <div className="mb-4"><ErrorLine message={error} /></div>}
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,.8fr)]">
+      <section className={card}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Todos and assignments</h2>
+          <select aria-label="Show work" value={filter} onChange={(event) => setFilter(event.target.value)} className={`${field} h-8 w-40`}>
+            <option value="open">My open work</option><option value="sent">Delegated by me</option>
+            <option value="done">Completed</option><option value="all">All work</option>
+          </select>
+        </div>
+        {focus && !tasksQuery.isPending && !tasks.some((task) => task.id === focus) && <p className="mb-3 text-xs" role="status">This assignment is unavailable.</p>}
+        {tasksQuery.isPending ? <p role="status" className="text-sm" style={muted}>Loading assignments…</p>
+          : tasksQuery.isError ? <button type="button" className={secondaryButton} onClick={() => void tasksQuery.refetch()}>Retry loading assignments</button>
+          : visible.length ? <div className="space-y-2">{visible.map((task) =>
+            <article key={task.id} id={`task-${task.id}`} className={`rounded-lg border p-3 ${task.id === focus ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="break-words text-sm font-semibold">{task.title}</h3>
+                  <p className="mt-1 text-xs" style={muted}>
+                    {taskTypeLabel(task.kind)} · {dateLabel(task.dueDate)} · {statusLabel(task.priority)}
+                    {task.assigneeName && !task.assignedToMe ? ` · Assigned to ${task.assigneeName}` : ""}
+                  </p>
+                </div>
+                <select aria-label={`Status for ${task.title}`} value={task.status} disabled={updating !== null}
+                  onChange={(event) => void setStatus(task.id, event.target.value)}
+                  className="h-8 rounded-lg border bg-[var(--panel)] px-2 text-xs">
+                  <option value="todo">To do</option><option value="in_progress">In progress</option>
+                  <option value="blocked">Blocked</option><option value="done">Done</option>
+                </select>
+              </div>
+              {task.description && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{task.description}</p>}
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--accent)]">
+                {task.projectId && task.projectName && <Link className="underline" href={`/projects/${task.projectId}`}>{task.projectName}</Link>}
+                {task.clientId && task.clientName && (canViewClients
+                  ? <Link className="underline" href={`/clients/${task.clientId}`}>{task.clientName}</Link>
+                  : <span>{task.clientName}</span>)}
+              </div>
+            </article>)}</div>
+          : <Empty title="No assignments in this view" detail="New assignments will appear here as soon as they’re available." />}
+      </section>
+      <section className={card}>
+        <h2 className="text-sm font-semibold">{canAssign ? "Assign work" : "Add a todo"}</h2>
+        <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void addTask(event.currentTarget); }}>
+          {canAssign && <label className="block text-xs font-medium">Assign to
+            <select name="assigneeId" disabled={assigneesQuery.isPending || assigneesQuery.isError} className={`${field} mt-1.5`}>
+              <option value="">Myself</option>
+              {assigneesQuery.data?.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+            </select>
+          </label>}
+          {canAssign && assigneesQuery.isError && <button type="button" className={secondaryButton} onClick={() => void assigneesQuery.refetch()}>Retry loading teammates</button>}
+          <div>
+            <label className="block text-xs font-medium">Work type
+              <input value={kind} onChange={(event) => setKind(event.target.value)}
+                maxLength={60} placeholder="e.g. Site visit, document review, or call" className={`${field} mt-1.5`} />
+            </label>
+            {!!typesQuery.data?.length && <div className="mt-2">
+              <p className="mb-1.5 text-xs" style={muted}>Frequently used</p>
+              <div className="flex flex-wrap gap-1.5">
+                {typesQuery.data.map(({ name }) => {
+                  const label = taskTypeLabel(name);
+                  const selected = kind.trim().toLowerCase() === label.toLowerCase();
+                  return <button key={name} type="button" aria-pressed={selected} onClick={() => setKind(label)}
+                    className="rounded-full border border-[var(--line)] px-2.5 py-1 text-xs aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)]">
+                    {label}
+                  </button>;
+                })}
+              </div>
+            </div>}
+          </div>
+          {canAssign && canViewClients && <>
+            <label className="block text-xs font-medium">Client (optional)
+              <select key={`${clientPreset}:${clientsQuery.isSuccess}`} name="clientId" defaultValue={clientPreset}
+                disabled={clientsQuery.isPending || clientsQuery.isError} className={`${field} mt-1.5`}>
+                <option value="">Select a client</option>
+                {clientsQuery.data?.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+              </select>
+            </label>
+            {clientsQuery.isError && <button type="button" className={secondaryButton} onClick={() => void clientsQuery.refetch()}>Retry loading clients</button>}
+          </>}
+          <label className="block text-xs font-medium">What needs to get done?
+            <input required minLength={2} name="title" maxLength={200} placeholder={kind.trim().toLowerCase() === "call" ? "e.g. Confirm the quote with the client" : "e.g. Send the project brief"} className={`${field} mt-1.5`} />
+          </label>
+          <label className="block text-xs font-medium">Project (optional)
+            <select name="projectId" className={`${field} mt-1.5`}>
+              <option value="">Select a project</option>
+              {projectsQuery.data?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-xs font-medium">Due date<input name="dueDate" type="date" className={`${field} mt-1.5`} /></label>
+            <label className="block text-xs font-medium">Priority
+              <select name="priority" className={`${field} mt-1.5`}>
+                <option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option>
+              </select>
+            </label>
+          </div>
+          <label className="block text-xs font-medium">Instructions
+            <textarea name="description" rows={3} maxLength={3000} className={`${field} mt-1.5 h-auto py-2`} placeholder="Add the context or outcome you need." />
+          </label>
+          <button disabled={busy} className={button}><Plus size={15} /> {busy ? "Saving…" : canAssign ? "Create assignment" : "Add todo"}</button>
+          {confirmation && <p role="status" className="text-xs" style={muted}>{confirmation}</p>}
+        </form>
+      </section>
+    </div>
+  </div>;
 }
 
 export function ProjectsWorkspace() {
@@ -195,22 +438,175 @@ export function ActivityWorkspace() {
   </div>;
 }
 
+type MessageChannel = { id: string; name: string; description: string | null };
+type MessageItem = { id: string; authorName: string | null; body: string; createdAt: string };
+
 export function MessagesWorkspace() {
-  const [people, setPeople] = useState<Row[]>([]); const [channel, setChannel] = useState("team"); const [recipientId, setRecipientId] = useState(""); const [items, setItems] = useState<Row[]>([]); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  const refresh = useCallback(async () => { const [d, m] = await Promise.all([api("/directory"), api(`/messages${channel === "direct" ? `?recipientId=${recipientId}` : `?channel=${channel}`}`)]); setPeople(d.data); setItems(m.data); }, [channel, recipientId]);
-  useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, [refresh]);
-  async function send(form: HTMLFormElement) { const f = new FormData(form); const body = String(f.get("body") ?? "").trim(); if (!body || (channel === "direct" && !recipientId)) return; setBusy(true); setError(""); try { await api("/messages", { method: "POST", body: JSON.stringify({ channel, recipientId: channel === "direct" ? recipientId : null, body }) }); form.reset(); await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
-  const selectedPerson = people.find((p) => p.id === recipientId);
-  return <div><Heading title="Messages & notes" description="Share context in team channels or leave a direct note for a teammate."/>
-    <div className="grid min-h-[560px] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]"><aside className={card}><p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-wider" style={muted}>Channels</p>{[["team", "Team"], ["marketing", "Marketing"]].map(([key, label]) => <button key={key} onClick={() => setChannel(key)} className="mb-1 flex h-9 w-full items-center rounded-lg px-3 text-left text-sm" style={{ background: channel === key ? "var(--accent-soft)" : "transparent", color: channel === key ? "var(--accent)" : "var(--text)" }}>#{label}</button>)}<p className="mb-2 mt-6 px-2 text-[10px] font-semibold uppercase tracking-wider" style={muted}>Direct notes</p><button onClick={() => { setChannel("direct"); setRecipientId(""); }} className="mb-2 flex h-9 w-full items-center rounded-lg px-3 text-left text-sm" style={{ background: channel === "direct" && !recipientId ? "var(--accent-soft)" : "transparent", color: channel === "direct" && !recipientId ? "var(--accent)" : "var(--text)" }}>Choose teammate</button><div className="max-h-72 overflow-y-auto">{people.map((p) => <button key={p.id} onClick={() => { setChannel("direct"); setRecipientId(p.id); }} className="flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs" style={{ background: channel === "direct" && recipientId === p.id ? "var(--accent-soft)" : "transparent", color: channel === "direct" && recipientId === p.id ? "var(--accent)" : "var(--text)" }}><span className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold" style={{ background: "var(--bg)" }}>{p.name?.split(" ").map((x: string) => x[0]).slice(0,2).join("")}</span><span className="truncate">{p.name}</span></button>)}</div></aside>
-      <section className={`${card} flex min-h-[540px] flex-col`}><div className="mb-3 flex items-center justify-between border-b pb-3" style={{ borderColor: "var(--line)" }}><div><h2 className="text-sm font-semibold">{channel === "direct" ? (selectedPerson ? selectedPerson.name : "Select a teammate") : channel === "marketing" ? "# Marketing" : "# Team"}</h2><p className="mt-1 text-xs" style={muted}>{channel === "direct" ? "Private notes and direct messages" : "Visible to everyone in the workspace"}</p></div><MessageSquareText size={17} style={muted}/></div>
-        <div className="flex-1 space-y-4 overflow-y-auto py-2">{error && <ErrorLine message={error}/>} {items.length ? items.map((item) => <div key={item.id} className="flex gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>{item.authorName?.split(" ").map((x: string) => x[0]).slice(0,2).join("")}</span><div className="min-w-0"><div className="flex items-baseline gap-2"><p className="text-xs font-semibold">{item.authorName}</p><time className="text-[10px]" style={muted}>{timeLabel(item.createdAt)}</time></div><p className="mt-1 whitespace-pre-wrap text-sm leading-6">{item.body}</p></div></div>) : <div className="flex h-full min-h-64 items-center justify-center"><Empty title={channel === "direct" && !recipientId ? "Choose a teammate" : "Start the conversation"} detail="Share a decision, handoff, question or useful context. Keep project progress in the project update feed."/></div>}</div>
-        <form className="mt-3 flex items-end gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }} onSubmit={(e) => { e.preventDefault(); void send(e.currentTarget); }}><textarea name="body" rows={2} maxLength={5000} placeholder={channel === "direct" ? "Leave a note for your teammate…" : "Write a message…"} className={`${field} h-auto min-h-[44px] flex-1 resize-y py-2`} disabled={channel === "direct" && !recipientId}/><button disabled={busy || (channel === "direct" && !recipientId)} className={`${button} h-10`} aria-label="Send message"><Send size={15}/> Send</button></form>
-      </section></div>
+  const queryClient = useQueryClient();
+  const canViewDirectory = usePermission("employees", "view");
+  const [channel, setChannel] = useState("team");
+  const [recipientId, setRecipientId] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [sendError, setSendError] = useState("");
+  const channels = useQuery({
+    queryKey: ["message-channels"],
+    queryFn: async ({ signal }): Promise<MessageChannel[]> => (await api("/message-channels", { signal })).data,
+    refetchInterval: 30_000,
+  });
+  const directory = useQuery({
+    queryKey: ["message-directory"],
+    queryFn: async ({ signal }): Promise<AssignmentOption[]> => (await api("/directory", { signal })).data,
+    enabled: canViewDirectory,
+  });
+  const custom = channels.data?.find((item) => item.id === channel);
+  const selectedPerson = directory.data?.find((person) => person.id === recipientId);
+  const direct = channel === "direct";
+  const builtIn = channel === "team" || channel === "marketing";
+  const canSend = direct ? !!selectedPerson : builtIn || !!custom;
+  const conversationKey = ["messages", channel, direct ? recipientId : ""];
+  const messages = useQuery({
+    queryKey: conversationKey,
+    queryFn: async ({ signal }): Promise<MessageItem[]> => {
+      const query = new URLSearchParams(direct ? { recipientId } : builtIn ? { channel } : { channelId: channel });
+      return (await api(`/messages?${query}`, { signal })).data;
+    },
+    enabled: canSend,
+    refetchInterval: 10_000,
+  });
+
+  function selectChannel(id: string, personId = "") {
+    setSendError("");
+    setChannel(id);
+    setRecipientId(personId);
+  }
+
+  async function createChannel(form: HTMLFormElement) {
+    const values = new FormData(form);
+    setCreating(true);
+    setCreateError("");
+    try {
+      const { data: created } = await api("/message-channels", {
+        method: "POST",
+        body: JSON.stringify({ name: values.get("name"), description: values.get("description") }),
+      }) as { data: MessageChannel };
+      await queryClient.cancelQueries({ queryKey: ["message-channels"] });
+      queryClient.setQueryData<MessageChannel[]>(["message-channels"], (existing = []) =>
+        [...existing.filter((item) => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["message-channels"] });
+      selectChannel(created.id);
+      setShowCreate(false);
+    } catch (cause) {
+      setCreateError((cause as Error).message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function send(form: HTMLFormElement) {
+    const body = String(new FormData(form).get("body") ?? "").trim();
+    if (!body || !canSend) return;
+    setSending(true);
+    setSendError("");
+    try {
+      await api("/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          channel: direct || builtIn ? channel : "custom",
+          channelId: custom?.id,
+          recipientId: direct ? recipientId : undefined,
+          body,
+        }),
+      });
+      form.reset();
+      await queryClient.invalidateQueries({ queryKey: conversationKey });
+    } catch (cause) {
+      setSendError((cause as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const heading = direct ? selectedPerson?.name ?? "Choose a teammate"
+    : `# ${custom?.name ?? (channel === "marketing" ? "Marketing" : "Team")}`;
+  const channelButton = "flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-black/5 dark:hover:bg-white/5 aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)]";
+  return <div>
+    <Heading title="Messages & notes" />
+    <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <aside className={`${card} min-w-0`}>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Channels</h2>
+          <button type="button" className={`${secondaryButton} h-8 gap-1 px-2 text-xs`} aria-expanded={showCreate}
+            onClick={() => { setCreateError(""); setShowCreate(!showCreate); }}>
+            <Plus size={14} /> New channel
+          </button>
+        </div>
+        {showCreate && <form className="mb-3 space-y-2 rounded-lg border p-3"
+          onSubmit={(event) => { event.preventDefault(); void createChannel(event.currentTarget); }}>
+          <label className="block text-xs font-medium">Channel name
+            <input name="name" required maxLength={60} placeholder="e.g. Site operations" className={`${field} mt-1`} />
+          </label>
+          <label className="block text-xs font-medium">Description (optional)
+            <input name="description" maxLength={200} className={`${field} mt-1`} />
+          </label>
+          <p className="text-xs" style={muted}>Visible to teammates with access to Messages & notes.</p>
+          {createError && <ErrorLine message={createError} />}
+          <button className={button} disabled={creating}>{creating ? "Creating…" : "Create channel"}</button>
+        </form>}
+        <div className="max-h-72 space-y-1 overflow-y-auto">
+          {[{ id: "team", name: "Team" }, { id: "marketing", name: "Marketing" }, ...(channels.data ?? [])].map((item) =>
+            <button type="button" key={item.id} aria-pressed={channel === item.id} onClick={() => selectChannel(item.id)}
+              className={channelButton}>
+              <span aria-hidden="true" style={muted}>#</span><span className="truncate" title={item.name}>{item.name}</span>
+            </button>)}
+        </div>
+        {channels.isError && <button type="button" className={`${secondaryButton} mt-2`} onClick={() => void channels.refetch()}>Retry channels</button>}
+        {canViewDirectory && <>
+          <h2 className="mb-2 mt-5 text-sm font-semibold">Direct notes</h2>
+          <div className="max-h-64 space-y-1 overflow-y-auto">
+            {directory.data?.map((person) => <button type="button" key={person.id}
+              aria-pressed={direct && person.id === recipientId} onClick={() => selectChannel("direct", person.id)}
+              className={channelButton}><span className="truncate">{person.name}</span></button>)}
+          </div>
+          {directory.isError && <button type="button" className={secondaryButton} onClick={() => void directory.refetch()}>Retry teammates</button>}
+        </>}
+      </aside>
+      <section className={`${card} flex min-h-[520px] min-w-0 flex-col`}>
+        <div className="mb-3 flex items-center justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
+          <div className="min-w-0">
+            <h2 className="break-words text-sm font-semibold">{heading}</h2>
+            <p className="mt-1 break-words text-xs" style={muted}>{direct ? "Private conversation" : custom?.description || "Workspace channel"}</p>
+          </div>
+          <MessageSquareText size={17} className="shrink-0" style={muted} />
+        </div>
+        <div className="max-h-[55vh] min-h-64 flex-1 space-y-4 overflow-y-auto py-2">
+          {messages.isError ? <button type="button" className={secondaryButton} onClick={() => void messages.refetch()}>Retry conversation</button>
+            : messages.isPending ? <p role="status" className="text-sm" style={muted}>Loading messages…</p>
+            : messages.data?.length ? messages.data.map((item) => <article key={item.id} className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <p className="text-xs font-semibold">{item.authorName ?? "Teammate"}</p>
+                <time dateTime={item.createdAt} className="text-[10px]" style={muted}>{timeLabel(item.createdAt)}</time>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{item.body}</p>
+            </article>) : <Empty title="Start the conversation" detail="Send the first message here." />}
+        </div>
+        {sendError && <ErrorLine message={sendError} />}
+        <form key={`${channel}:${recipientId}`} className="mt-3 flex items-end gap-2 border-t pt-3" style={{ borderColor: "var(--line)" }}
+          onSubmit={(event) => { event.preventDefault(); void send(event.currentTarget); }}>
+          <textarea name="body" rows={2} required maxLength={5000} aria-label="Message" placeholder="Write a message…"
+            className={`${field} h-auto min-h-[44px] flex-1 resize-y py-2`} disabled={!canSend} />
+          <button disabled={sending || !canSend} className={`${button} h-10`}><Send size={15} /> Send</button>
+        </form>
+      </section>
+    </div>
   </div>;
 }
 
 export function MarketingWorkspace() {
+  const canAssign = usePermission("projects", "create");
   const [data, setData] = useState<Row | null>(null); const [error, setError] = useState(""); const [showLead, setShowLead] = useState(false); const [showLog, setShowLog] = useState(false); const [busy, setBusy] = useState(false); const [scope, setScope] = useState("all");
   const refresh = useCallback(async () => { const m = await api("/marketing"); setData(m.data); }, []);
   useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, [refresh]);
@@ -219,7 +615,7 @@ export function MarketingWorkspace() {
   const leads: Row[] = data?.leads ?? []; const clients: Row[] = data?.clients ?? []; const activities: Row[] = data?.activities ?? []; const team: Row[] = data?.team ?? [];
   const pending = activities.filter((x) => x.followUpAt && x.outcome !== "not_interested").sort((a,b) => String(a.followUpAt).localeCompare(String(b.followUpAt)));
   const shownActivities = scope === "follow_up" ? pending : activities;
-  return <div><Heading title="Marketing & outreach" description="Leads, calls, outcomes and the follow-up that keeps opportunities moving." actions={<div className="flex gap-2"><button className={secondaryButton} onClick={() => setShowLog((v) => !v)}><Clock3 size={14}/> Log activity</button><button className={button} onClick={() => setShowLead((v) => !v)}><Plus size={14}/> New lead</button></div>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
+  return <div><Heading title="Marketing & outreach" description="Leads, calls, outcomes and the follow-up that keeps opportunities moving." actions={<div className="flex flex-wrap gap-2">{canAssign && <Link className={secondaryButton} href="/my-work?kind=call">Assign a call</Link>}<button className={secondaryButton} onClick={() => setShowLog((v) => !v)}><Clock3 size={14}/> Log activity</button><button className={button} onClick={() => setShowLead((v) => !v)}><Plus size={14}/> New lead</button></div>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
     {showLead && <form onSubmit={(e) => { e.preventDefault(); void submitLead(e.currentTarget); }} className={`${card} mb-4`}><h2 className="mb-3 text-sm font-semibold">Add a prospect</h2><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-medium">Company<input required name="name" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Industry<input name="industry" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Email<input name="email" type="email" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Phone<input name="phone" className={`${field} mt-1.5`}/></label></div><button disabled={busy} className={`${button} mt-3`}>Add lead</button></form>}
     {showLog && <form onSubmit={(e) => { e.preventDefault(); void logCall(e.currentTarget); }} className={`${card} mb-4`}><h2 className="mb-3 text-sm font-semibold">Log outreach</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label className="text-xs font-medium">Client / lead<select name="clientId" className={`${field} mt-1.5`}><option value="">General outreach</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name} · {statusLabel(client.status)}</option>)}</select></label><label className="text-xs font-medium">Activity<select name="type" className={`${field} mt-1.5`}><option value="call">Call</option><option value="email">Email</option><option value="meeting">Meeting</option><option value="social">Social touch</option></select></label><label className="text-xs font-medium">Outcome<select name="outcome" className={`${field} mt-1.5`}><option value="connected">Connected</option><option value="no_answer">No answer</option><option value="voicemail">Voicemail</option><option value="qualified">Qualified</option><option value="follow_up">Follow up</option><option value="not_interested">Not interested</option></select></label><label className="text-xs font-medium">Follow-up date<input name="followUpAt" type="date" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium sm:col-span-2">Notes<textarea name="notes" rows={2} className={`${field} mt-1.5 h-auto py-2`} placeholder="Who was reached, what was learned, and what happens next?"/></label></div><button disabled={busy} className={`${button} mt-3`}>Save activity</button></form>}
     <div className="mb-4 grid gap-3 sm:grid-cols-3"><div className={card}><p className="text-xs" style={muted}>New leads</p><p className="mt-1 text-2xl font-semibold">{leads.length}</p></div><div className={card}><p className="text-xs" style={muted}>Activities logged</p><p className="mt-1 text-2xl font-semibold">{activities.length}</p></div><div className={card}><p className="text-xs" style={muted}>Follow-ups pending</p><p className="mt-1 text-2xl font-semibold">{pending.length}</p></div></div>

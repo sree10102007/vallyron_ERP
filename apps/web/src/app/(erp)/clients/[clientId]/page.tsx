@@ -61,6 +61,7 @@ export default function ClientProfilePage() {
   const [fileError, setFileError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
+  const canAssign = usePermission("projects", "create");
   const canEdit = usePermission("clients", "edit");
   const contactForm = useForm<
     z.input<typeof createClientContactSchema>,
@@ -174,6 +175,7 @@ export default function ClientProfilePage() {
                 {c.billingAddress ? ` · ${c.billingAddress}` : ""}
               </p>
             </div>
+            {canAssign && <Link href={`/my-work?client=${c.id}&kind=call`} className="rounded-lg border px-3 py-2 text-xs">Assign a call</Link>}
             {c.email && (
               <a
                 href={`mailto:${c.email}`}

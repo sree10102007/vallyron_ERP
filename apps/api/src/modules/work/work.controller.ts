@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
-import { and, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { BadRequestException, ForbiddenException, NotFoundException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
+import { and, count, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, schema } from "@vallyron/db";
+import { db, getUserAccess, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
 
 type UserRequest = { userId: string };
@@ -20,7 +20,10 @@ const projectInput = z.object({
   startDate: dateText,
   endDate: dateText,
 });
+const taskKind = z.string().trim().min(1).max(60).default("work");
 const taskInput = z.object({
+  kind: taskKind,
+  clientId: z.string().uuid().optional().nullable(),
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(3000).optional().nullable(),
   projectId: z.string().uuid().optional().nullable(),
@@ -125,7 +128,9 @@ export class WorkController {
 
   @Get("tasks")
   @RequirePermission("projects", "view")
-  async tasks(@Query("scope") scope: string | undefined, @Req() req: UserRequest) {
+  async tasks(@Query("scope") scope: string | undefined, @Query("focus") focus: string | undefined, @Req() req: UserRequest) {
+    const focusedId = z.string().uuid().safeParse(focus);
+    const order = focusedId.success ? [desc(sql`${schema.tasks.id} = ${focusedId.data}`)] : [];
     let where = isNull(schema.tasks.deletedAt);
     if (scope === "mine") {
       const [employee] = await db.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, req.userId)).limit(1);
@@ -135,18 +140,21 @@ export class WorkController {
       id: schema.tasks.id, title: schema.tasks.title, description: schema.tasks.description,
       status: schema.tasks.status, priority: schema.tasks.priority, dueDate: schema.tasks.dueDate,
       projectId: schema.tasks.projectId, projectName: schema.projects.name,
+      clientId: schema.tasks.clientId, clientName: schema.clients.name, kind: schema.tasks.kind,
+      createdBy: schema.tasks.createdBy, assignedToMe: sql<boolean>`coalesce(${schema.employees.userId} = ${req.userId}, false)`,
       assigneeId: schema.tasks.assigneeId,
       assigneeName: schema.employees.firstName,
     }).from(schema.tasks).leftJoin(schema.projects, eq(schema.tasks.projectId, schema.projects.id))
       .leftJoin(schema.employees, eq(schema.tasks.assigneeId, schema.employees.id))
-      .where(where).orderBy(schema.tasks.dueDate, desc(schema.tasks.createdAt)).limit(200);
+      .leftJoin(schema.clients, and(eq(schema.tasks.clientId, schema.clients.id), isNull(schema.clients.deletedAt)))
+      .where(where).orderBy(...order, schema.tasks.dueDate, desc(schema.tasks.createdAt)).limit(200);
     return { data };
   }
 
   @Post("me/tasks")
   @RequirePermission("projects", "view")
   async createMyTask(@Body() body: unknown, @Req() req: UserRequest) {
-    const input = read(taskInput.omit({ assigneeId: true }).safeParse(body));
+    const input = read(taskInput.omit({ assigneeId: true, clientId: true }).safeParse(body));
     const [employee] = await db.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, req.userId)).limit(1);
     const [task] = await db.insert(schema.tasks).values({ ...input, createdBy: req.userId, assigneeId: employee?.id ?? null }).returning();
     await db.insert(schema.workUpdates).values({
@@ -163,21 +171,87 @@ export class WorkController {
   @Post("tasks")
   @RequirePermission("projects", "create")
   async createTask(@Body() body: unknown, @Req() req: UserRequest) {
-    const input = read(taskInput.safeParse(body));
-    const [task] = await db.insert(schema.tasks).values({ ...input, createdBy: req.userId }).returning();
-    await db.insert(schema.workUpdates).values({
-      authorId: req.userId,
-      projectId: task!.projectId,
-      taskId: task!.id,
-      kind: "update",
-      summary: `Added task: ${task!.title}`,
-      body: task!.description,
-    });
-    if (task?.assigneeId) {
-      const [target] = await db.select({ userId: schema.employees.userId }).from(schema.employees).where(eq(schema.employees.id, task.assigneeId)).limit(1);
-      if (target?.userId && target.userId !== req.userId) await db.insert(schema.workNotifications).values({ recipientId: target.userId, actorId: req.userId, kind: "task_assigned", title: "A task was assigned to you", body: task.title, href: "/my-work" });
+    const { assignToSelf, ...input } = read(taskInput.extend({ assignToSelf: z.boolean().optional() }).safeParse(body));
+    if (input.clientId) {
+      const access = await getUserAccess(req.userId);
+      if (!access.some((row) => row.role === "super_admin" || (row.module === "clients" && row.action === "view")))
+        throw new ForbiddenException("Client access is required to link a client.");
     }
+    const [self] = assignToSelf && !input.assigneeId ? await db.select({ id: schema.employees.id }).from(schema.employees)
+      .where(and(eq(schema.employees.userId, req.userId), isNull(schema.employees.deletedAt))) : [];
+    const assigneeId = input.assigneeId ?? self?.id ?? null;
+    const [target] = assigneeId ? await db.select({ userId: schema.users.id })
+      .from(schema.employees).innerJoin(schema.users, eq(schema.employees.userId, schema.users.id))
+      .where(and(eq(schema.employees.id, assigneeId), isNull(schema.employees.deletedAt),
+        isNull(schema.users.deletedAt), eq(schema.users.status, "active"))) : [];
+    if (assigneeId && !target) throw new BadRequestException("Choose a teammate with an active workspace account.");
+    if (target) {
+      const access = await getUserAccess(target.userId);
+      const isAdmin = access.some((row) => row.role === "super_admin");
+      if (!isAdmin && !access.some((row) => row.module === "projects" && row.action === "view"))
+        throw new BadRequestException("This teammate needs access to My work before they can receive an assignment.");
+      if (input.clientId && !isAdmin && !access.some((row) => row.module === "clients" && row.action === "view"))
+        throw new BadRequestException("Choose a teammate who has access to client records for outreach.");
+    }
+    const task = await db.transaction(async (tx) => {
+      if (input.clientId) {
+        const [client] = await tx.select({ id: schema.clients.id }).from(schema.clients)
+          .where(and(eq(schema.clients.id, input.clientId), isNull(schema.clients.deletedAt)));
+        if (!client) throw new BadRequestException("Choose an active client.");
+      }
+      const [created] = await tx.insert(schema.tasks).values({ ...input, assigneeId, createdBy: req.userId }).returning();
+      await tx.insert(schema.workUpdates).values({
+        authorId: req.userId, projectId: created!.projectId, taskId: created!.id,
+        kind: "update", summary: `Added task: ${created!.title}`, body: created!.description,
+      });
+      if (target && target.userId !== req.userId) {
+        await tx.insert(schema.workNotifications).values({
+          recipientId: target.userId, actorId: req.userId, kind: "task_assigned",
+          title: "A task was assigned to you", body: created!.title, href: `/my-work?task=${created!.id}`,
+        });
+      }
+      return created;
+    });
     return { data: task };
+  }
+
+  @Get("task-types")
+  @RequirePermission("projects", "view")
+  async taskTypes(@Req() req: UserRequest) {
+    const normalized = sql`lower(${schema.tasks.kind})`;
+    const uses = count();
+    const data = await db.select({
+      name: sql<string>`min(${schema.tasks.kind})`, uses,
+    }).from(schema.tasks)
+      .where(and(eq(schema.tasks.createdBy, req.userId), isNull(schema.tasks.deletedAt), sql`${normalized} <> 'work'`))
+      .groupBy(normalized)
+      .having(sql`${uses} >= 2`)
+      .orderBy(desc(uses), normalized)
+      .limit(8);
+    return { data };
+  }
+
+  @Get("task-assignees")
+  @RequirePermission("projects", "create")
+  async taskAssignees(@Req() req: UserRequest) {
+    const data = await db.selectDistinct({ id: schema.employees.id, name: schema.users.name })
+      .from(schema.employees).innerJoin(schema.users, eq(schema.employees.userId, schema.users.id))
+      .innerJoin(schema.userRoles, eq(schema.users.id, schema.userRoles.userId))
+      .innerJoin(schema.roles, eq(schema.userRoles.roleId, schema.roles.id))
+      .leftJoin(schema.rolePermissions, eq(schema.roles.id, schema.rolePermissions.roleId))
+      .leftJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
+      .where(and(ne(schema.users.id, req.userId), isNull(schema.employees.deletedAt), isNull(schema.users.deletedAt), eq(schema.users.status, "active"),
+        or(eq(schema.roles.key, "super_admin"), and(eq(schema.permissions.module, "projects"), eq(schema.permissions.action, "view")))))
+      .orderBy(schema.users.name);
+    return { data };
+  }
+
+  @Get("task-clients")
+  @RequirePermission("clients", "view")
+  async taskClients() {
+    const data = await db.select({ id: schema.clients.id, name: schema.clients.name })
+      .from(schema.clients).where(isNull(schema.clients.deletedAt)).orderBy(schema.clients.name);
+    return { data };
   }
 
   @Patch("tasks/:id")
@@ -185,7 +259,14 @@ export class WorkController {
   async updateTask(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: UserRequest) {
     const input = read(z.object({ status: z.enum(["todo", "in_progress", "blocked", "done"]).optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional(), title: z.string().trim().min(2).max(200).optional() }).safeParse(body));
     const [task] = await db.select().from(schema.tasks).where(eq(schema.tasks.id, id)).limit(1);
-    if (!task) return { data: null };
+    if (!task || task.deletedAt) throw new NotFoundException("Task not found.");
+    const [assignee] = task.assigneeId ? await db.select({ userId: schema.employees.userId })
+      .from(schema.employees).where(eq(schema.employees.id, task.assigneeId)) : [];
+    if (task.createdBy !== req.userId && assignee?.userId !== req.userId) {
+      const access = await getUserAccess(req.userId);
+      if (!access.some((row) => row.role === "super_admin" || (row.module === "projects" && row.action === "edit")))
+        throw new ForbiddenException("Only the assignee, creator, or a project editor can update this task.");
+    }
     const [updated] = await db.update(schema.tasks).set({ ...input, completedAt: input.status === "done" ? new Date() : input.status ? null : task.completedAt, updatedAt: new Date() }).where(eq(schema.tasks.id, id)).returning();
     const changes = [
       input.status && input.status !== task.status ? `Status changed from ${task.status} to ${input.status}` : null,
@@ -201,9 +282,12 @@ export class WorkController {
         summary: `Updated task: ${updated!.title}`,
         body: changes.join(". "),
       });
-      if (task.assigneeId) {
-        const [assignee] = await db.select({ userId: schema.employees.userId }).from(schema.employees).where(eq(schema.employees.id, task.assigneeId)).limit(1);
-        if (assignee?.userId && assignee.userId !== req.userId) await db.insert(schema.workNotifications).values({ recipientId: assignee.userId, actorId: req.userId, kind: "task_update", title: `Task updated: ${updated!.title}`, body: changes.join(". "), href: task.projectId ? `/projects/${task.projectId}` : "/my-work" });
+      const recipients = new Set([assignee?.userId, task.createdBy]);
+      for (const recipientId of recipients) {
+        if (recipientId && recipientId !== req.userId) await db.insert(schema.workNotifications).values({
+          recipientId, actorId: req.userId, kind: "task_update", title: `Task updated: ${updated!.title}`,
+          body: changes.join(". "), href: `/my-work?task=${task.id}`,
+        });
       }
     }
     return { data: updated };
@@ -250,11 +334,66 @@ export class WorkController {
     return { data };
   }
 
+  @Get("message-channels")
+  @RequirePermission("dashboard", "view")
+  async messageChannels() {
+    const data = await db.select({
+      id: schema.messageChannels.id, name: schema.messageChannels.name, description: schema.messageChannels.description,
+    }).from(schema.messageChannels).orderBy(schema.messageChannels.nameKey);
+    return { data };
+  }
+
+  @Post("message-channels")
+  @RequirePermission("dashboard", "view")
+  async createMessageChannel(@Body() body: unknown, @Req() req: UserRequest) {
+    const input = read(z.object({
+      name: z.string().trim().min(1).max(60).transform((name) => name.replace(/\s+/g, " ")),
+      description: z.string().trim().max(200).optional(),
+    }).safeParse(body));
+    const nameKey = input.name.toLowerCase();
+    if (["team", "marketing", "direct", "direct notes"].includes(nameKey))
+      throw new BadRequestException("Choose a name different from the built-in channels.");
+    const [channel] = await db.insert(schema.messageChannels)
+      .values({ ...input, description: input.description || null, nameKey, createdBy: req.userId })
+      .onConflictDoNothing({ target: schema.messageChannels.nameKey })
+      .returning({ id: schema.messageChannels.id, name: schema.messageChannels.name, description: schema.messageChannels.description });
+    if (!channel) throw new BadRequestException("A channel with this name already exists.");
+    return { data: channel };
+  }
+
+  private async ensureMessageChannel(channelId: string, userId: string) {
+    const access = await getUserAccess(userId);
+    if (!access.some((row) => row.role === "super_admin" || (row.module === "dashboard" && row.action === "view")))
+      throw new ForbiddenException("You do not have access to workspace channels.");
+    const [channel] = await db.select({ id: schema.messageChannels.id }).from(schema.messageChannels)
+      .where(eq(schema.messageChannels.id, channelId));
+    if (!channel) throw new NotFoundException("Channel not found.");
+  }
+
   @Get("messages")
-  async messages(@Query("channel") channel: string | undefined, @Query("projectId") projectId: string | undefined, @Query("recipientId") recipientId: string | undefined, @Req() req: UserRequest) {
+  async messages(
+    @Query("channel") channel: string | undefined,
+    @Query("projectId") projectId: string | undefined,
+    @Query("recipientId") recipientId: string | undefined,
+    @Query("channelId") channelId: string | undefined,
+    @Req() req: UserRequest,
+  ) {
     let where;
-    if (recipientId) where = and(eq(schema.teamMessages.channel, "direct"), or(and(eq(schema.teamMessages.authorId, req.userId), eq(schema.teamMessages.recipientId, recipientId)), and(eq(schema.teamMessages.authorId, recipientId), eq(schema.teamMessages.recipientId, req.userId))));
-    else where = and(eq(schema.teamMessages.channel, channel ?? "team"), projectId ? eq(schema.teamMessages.projectId, projectId) : undefined);
+    if (channelId) {
+      const id = read(z.string().uuid().safeParse(channelId));
+      await this.ensureMessageChannel(id, req.userId);
+      where = and(eq(schema.teamMessages.channel, "custom"), eq(schema.teamMessages.channelId, id));
+    } else if (recipientId) {
+      const id = read(z.string().uuid().safeParse(recipientId));
+      where = and(eq(schema.teamMessages.channel, "direct"), or(
+        and(eq(schema.teamMessages.authorId, req.userId), eq(schema.teamMessages.recipientId, id)),
+        and(eq(schema.teamMessages.authorId, id), eq(schema.teamMessages.recipientId, req.userId)),
+      ));
+    } else {
+      const kind = read(z.enum(["team", "marketing", "project"]).default("team").safeParse(channel));
+      const id = kind === "project" ? read(z.string().uuid().safeParse(projectId)) : undefined;
+      where = and(eq(schema.teamMessages.channel, kind), id ? eq(schema.teamMessages.projectId, id) : undefined);
+    }
     const data = await db.select({ id: schema.teamMessages.id, channel: schema.teamMessages.channel, projectId: schema.teamMessages.projectId, projectName: schema.projects.name, recipientId: schema.teamMessages.recipientId, body: schema.teamMessages.body, createdAt: schema.teamMessages.createdAt, authorId: schema.teamMessages.authorId, authorName: schema.users.name })
       .from(schema.teamMessages).leftJoin(schema.users, eq(schema.teamMessages.authorId, schema.users.id)).leftJoin(schema.projects, eq(schema.teamMessages.projectId, schema.projects.id)).where(where).orderBy(desc(schema.teamMessages.createdAt)).limit(100);
     return { data: data.reverse() };
@@ -262,11 +401,22 @@ export class WorkController {
 
   @Post("messages")
   async sendMessage(@Body() body: unknown, @Req() req: UserRequest) {
-    const input = read(z.object({ channel: z.enum(["team", "marketing", "project", "direct"]).default("team"), projectId: z.string().uuid().optional().nullable(), recipientId: z.string().uuid().optional().nullable(), body: z.string().trim().min(1).max(5000) }).safeParse(body));
+    const input = read(z.object({ channel: z.enum(["team", "marketing", "project", "direct", "custom"]).default("team"), channelId: z.string().uuid().optional().nullable(), projectId: z.string().uuid().optional().nullable(), recipientId: z.string().uuid().optional().nullable(), body: z.string().trim().min(1).max(5000) }).safeParse(body));
     if (input.channel === "direct" && !input.recipientId) throw new BadRequestException("Choose a colleague for a direct message");
     if (input.channel === "project" && !input.projectId) throw new BadRequestException("Choose a project for this discussion");
-    const [message] = await db.insert(schema.teamMessages).values({ ...input, authorId: req.userId }).returning();
-    if (input.recipientId && input.recipientId !== req.userId) await db.insert(schema.workNotifications).values({ recipientId: input.recipientId, actorId: req.userId, kind: "message", title: "New note from a colleague", body: input.body.slice(0, 220), href: "/messages" });
+    if (input.channel === "custom") {
+      if (!input.channelId) throw new BadRequestException("Choose a channel for this message.");
+      await this.ensureMessageChannel(input.channelId, req.userId);
+    }
+    const [message] = await db.insert(schema.teamMessages).values({
+      channel: input.channel,
+      body: input.body,
+      channelId: input.channel === "custom" ? input.channelId : null,
+      projectId: input.channel === "project" ? input.projectId : null,
+      recipientId: input.channel === "direct" ? input.recipientId : null,
+      authorId: req.userId,
+    }).returning();
+    if (input.channel === "direct" && input.recipientId && input.recipientId !== req.userId) await db.insert(schema.workNotifications).values({ recipientId: input.recipientId, actorId: req.userId, kind: "message", title: "New note from a colleague", body: input.body.slice(0, 220), href: "/messages" });
     if (input.channel === "project" && input.projectId) {
       const [project] = await db.select({ ownerId: schema.projects.ownerId, name: schema.projects.name }).from(schema.projects).where(eq(schema.projects.id, input.projectId)).limit(1);
       const assigned = await db.select({ userId: schema.employees.userId }).from(schema.tasks).innerJoin(schema.employees, eq(schema.tasks.assigneeId, schema.employees.id)).where(and(eq(schema.tasks.projectId, input.projectId), isNull(schema.tasks.deletedAt)));
@@ -342,10 +492,23 @@ export class WorkController {
   @RequirePermission("dashboard", "view")
   async home(@Req() req: UserRequest) {
     const [employee] = await db.select({ id: schema.employees.id }).from(schema.employees).where(eq(schema.employees.userId, req.userId)).limit(1);
-    const tasks = await db.select({ id: schema.tasks.id, title: schema.tasks.title, status: schema.tasks.status, dueDate: schema.tasks.dueDate, priority: schema.tasks.priority, projectId: schema.tasks.projectId, projectName: schema.projects.name }).from(schema.tasks).leftJoin(schema.projects, eq(schema.tasks.projectId, schema.projects.id)).where(and(employee ? eq(schema.tasks.assigneeId, employee.id) : eq(schema.tasks.createdBy, req.userId), isNull(schema.tasks.deletedAt))).orderBy(schema.tasks.dueDate).limit(12);
-    const activities = await db.select({ id: schema.workUpdates.id, kind: schema.workUpdates.kind, summary: schema.workUpdates.summary, body: schema.workUpdates.body, createdAt: schema.workUpdates.createdAt, authorName: schema.users.name, projectName: schema.projects.name }).from(schema.workUpdates).leftJoin(schema.users, eq(schema.workUpdates.authorId, schema.users.id)).leftJoin(schema.projects, eq(schema.workUpdates.projectId, schema.projects.id)).where(eq(schema.workUpdates.authorId, req.userId)).orderBy(desc(schema.workUpdates.createdAt)).limit(12);
-    const messages = await db.select({ id: schema.teamMessages.id, body: schema.teamMessages.body, channel: schema.teamMessages.channel, projectId: schema.teamMessages.projectId, projectName: schema.projects.name, createdAt: schema.teamMessages.createdAt, authorId: schema.teamMessages.authorId, authorName: schema.users.name }).from(schema.teamMessages).leftJoin(schema.users, eq(schema.teamMessages.authorId, schema.users.id)).leftJoin(schema.projects, eq(schema.teamMessages.projectId, schema.projects.id)).where(or(eq(schema.teamMessages.channel, "team"), eq(schema.teamMessages.channel, "marketing"), eq(schema.teamMessages.channel, "project"), eq(schema.teamMessages.authorId, req.userId), eq(schema.teamMessages.recipientId, req.userId))).orderBy(desc(schema.teamMessages.createdAt)).limit(8);
-    const notifications = await db.select().from(schema.workNotifications).where(and(eq(schema.workNotifications.recipientId, req.userId), isNull(schema.workNotifications.readAt))).orderBy(desc(schema.workNotifications.createdAt)).limit(8);
-    return { data: { tasks, activities, messages, notifications, unreadCount: notifications.length, openTaskCount: tasks.filter((x) => x.status !== "done").length } };
+    const openWork = and(
+      or(
+        employee ? eq(schema.tasks.assigneeId, employee.id) : undefined,
+        and(isNull(schema.tasks.assigneeId), eq(schema.tasks.createdBy, req.userId)),
+      ),
+      isNull(schema.tasks.deletedAt),
+      ne(schema.tasks.status, "done"),
+    );
+    const unread = and(eq(schema.workNotifications.recipientId, req.userId), isNull(schema.workNotifications.readAt));
+    const [tasks, activities, messages, notifications, [taskCount], [notificationCount]] = await Promise.all([
+      db.select({ id: schema.tasks.id, title: schema.tasks.title, status: schema.tasks.status, dueDate: schema.tasks.dueDate, priority: schema.tasks.priority, projectId: schema.tasks.projectId, projectName: schema.projects.name }).from(schema.tasks).leftJoin(schema.projects, eq(schema.tasks.projectId, schema.projects.id)).where(openWork).orderBy(schema.tasks.dueDate).limit(7),
+      db.select({ id: schema.workUpdates.id, kind: schema.workUpdates.kind, summary: schema.workUpdates.summary, body: schema.workUpdates.body, createdAt: schema.workUpdates.createdAt, authorName: schema.users.name, projectName: schema.projects.name }).from(schema.workUpdates).leftJoin(schema.users, eq(schema.workUpdates.authorId, schema.users.id)).leftJoin(schema.projects, eq(schema.workUpdates.projectId, schema.projects.id)).where(eq(schema.workUpdates.authorId, req.userId)).orderBy(desc(schema.workUpdates.createdAt)).limit(12),
+      db.select({ id: schema.teamMessages.id, body: schema.teamMessages.body, channel: schema.teamMessages.channel, projectId: schema.teamMessages.projectId, projectName: schema.projects.name, createdAt: schema.teamMessages.createdAt, authorId: schema.teamMessages.authorId, authorName: schema.users.name }).from(schema.teamMessages).leftJoin(schema.users, eq(schema.teamMessages.authorId, schema.users.id)).leftJoin(schema.projects, eq(schema.teamMessages.projectId, schema.projects.id)).where(or(eq(schema.teamMessages.channel, "team"), eq(schema.teamMessages.channel, "marketing"), eq(schema.teamMessages.channel, "project"), eq(schema.teamMessages.authorId, req.userId), eq(schema.teamMessages.recipientId, req.userId))).orderBy(desc(schema.teamMessages.createdAt)).limit(8),
+      db.select().from(schema.workNotifications).where(unread).orderBy(desc(schema.workNotifications.createdAt)).limit(8),
+      db.select({ total: count() }).from(schema.tasks).where(openWork),
+      db.select({ total: count() }).from(schema.workNotifications).where(unread),
+    ]);
+    return { data: { tasks, activities, messages, notifications, unreadCount: notificationCount?.total ?? 0, openTaskCount: taskCount?.total ?? 0 } };
   }
 }

@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { cache } from "react";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import nodemailer from "nodemailer";
@@ -48,3 +50,5 @@ export const auth = betterAuth({
   },
   trustedOrigins: [process.env.WEB_URL ?? "http://localhost:3000"],
 });
+
+export const getWebSession = cache(async () => auth.api.getSession({ headers: await headers() }));
