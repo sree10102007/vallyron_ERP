@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePermission } from "@/lib/permissions";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, Circle, CircleCheck, Clock3, FolderKanban, MessageSquareText, Plus, Send, Users } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Clock3, FolderKanban, MessageSquareText, Plus, Send, Users } from "lucide-react";
 
 const API = API_BASE_URL;
 type Row = Record<string, any>;
@@ -607,6 +607,86 @@ export function MessagesWorkspace() {
   </div>;
 }
 
+function localDayKey(value: string | Date) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
+function OutreachCalendar({ activities }: { activities: Row[] }) {
+  const today = new Date();
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState(() => localDayKey(today));
+  const counts = useMemo(() => {
+    const result = new Map<string, number>();
+    for (const activity of activities) {
+      const key = localDayKey(activity.contactedAt);
+      if (key) result.set(key, (result.get(key) ?? 0) + 1);
+    }
+    return result;
+  }, [activities]);
+  const days = useMemo(() => {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1);
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const start = new Date(first.getFullYear(), first.getMonth(), 1 - mondayOffset);
+    return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
+  }, [month]);
+  const selected = activities.filter((activity) => localDayKey(activity.contactedAt) === selectedDay);
+  function moveMonth(delta: number) {
+    const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+    setMonth(next);
+    setSelectedDay(localDayKey(next));
+  }
+  const selectedLabel = new Date(selectedDay + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  return (
+    <section className="surface mb-4 p-4 sm:p-5" aria-label="Outreach calendar">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2"><CalendarDays size={17} style={{ color: "var(--accent)" }}/><h2 className="text-sm font-semibold">Outreach calendar</h2></div>
+            <div className="flex items-center gap-2">
+              <button type="button" className="rounded-md p-1.5 hover:bg-black/[.04] dark:hover:bg-white/[.05]" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={17}/></button>
+              <span className="min-w-28 text-center text-xs font-medium">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</span>
+              <button type="button" className="rounded-md p-1.5 hover:bg-black/[.04] dark:hover:bg-white/[.05]" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={17}/></button>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 text-center text-[10px]" style={{ color: "var(--muted)" }}>
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <span key={day} className="py-1">{day}</span>)}
+          </div>
+          <div className="grid grid-cols-7 gap-1" role="group" aria-label={month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}>
+            {days.map((day) => {
+              const key = localDayKey(day);
+              const count = counts.get(key) ?? 0;
+              const inMonth = day.getMonth() === month.getMonth();
+              const active = key === selectedDay;
+              return <button key={key} type="button" aria-pressed={active}
+                aria-label={day.toLocaleDateString("en-IN", { dateStyle: "full" }) + ": " + count + " outreach activities"}
+                onClick={() => { setSelectedDay(key); if (!inMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); }}
+                className="flex min-h-10 flex-col items-center justify-center rounded-lg text-xs transition-colors"
+                style={{ background: active ? "var(--accent-soft)" : "transparent", color: active ? "var(--accent)" : inMonth ? "var(--text)" : "var(--muted)" }}>
+                <span>{day.getDate()}</span>
+                <span className="mt-0.5 h-1.5 w-5 overflow-hidden rounded-full" style={{ background: "var(--line)" }}>{count > 0 && <span className="block h-full rounded-full" style={{ width: Math.min(100, count * 25) + "%", background: "var(--accent)" }}/>}</span>
+              </button>;
+            })}
+          </div>
+        </div>
+        <div className="rounded-xl p-3" style={{ background: "var(--bg)" }}>
+          <div className="mb-3 flex items-center justify-between gap-2"><div><p className="text-xs font-semibold">{selectedLabel}</p><p className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>{selected.length} {selected.length === 1 ? "touch" : "touches"}</p></div><Activity size={16} style={{ color: "var(--accent)" }}/></div>
+          {selected.length ? <div className="space-y-2">
+            {selected.slice(0, 4).map((activity) => <div key={activity.id} className="rounded-lg p-2" style={{ background: "var(--panel)" }}>
+              <p className="truncate text-xs font-medium">{activity.clientId ? <Link href={"/clients/" + activity.clientId} className="hover:underline">{activity.clientName ?? "Prospect"}</Link> : activity.clientName ?? "General outreach"}</p>
+              <p className="mt-1 text-[10px] capitalize" style={{ color: "var(--muted)" }}>{activity.type.replaceAll("_", " ")} · {statusLabel(activity.outcome)}</p>
+              {(activity.clientEmail || activity.clientPhone) && <p className="mt-1 truncate text-[10px]" style={{ color: "var(--muted)" }}>{[activity.clientEmail, activity.clientPhone].filter(Boolean).join(" · ")}</p>}
+              {activity.notes && <p className="mt-1 line-clamp-2 text-[10px] leading-4" style={{ color: "var(--muted)" }}>{activity.notes}</p>}
+              {activity.followUpAt && <p className="mt-1 text-[10px] font-medium" style={{ color: "var(--accent)" }}>Follow up {dateLabel(activity.followUpAt)}</p>}
+            </div>)}
+            {selected.length > 4 && <p className="px-1 text-[10px]" style={{ color: "var(--muted)" }}>+{selected.length - 4} more in activity list</p>}
+          </div> : <p className="py-4 text-center text-xs" style={{ color: "var(--muted)" }}>No outreach on this day.</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
 export function MarketingWorkspace() {
   const canAssign = usePermission("projects", "create");
   const [data, setData] = useState<Row | null>(null); const [error, setError] = useState(""); const [showLead, setShowLead] = useState(false); const [showLog, setShowLog] = useState(false); const [busy, setBusy] = useState(false); const [scope, setScope] = useState("all");
@@ -621,6 +701,7 @@ export function MarketingWorkspace() {
     {showLead && <form onSubmit={(e) => { e.preventDefault(); void submitLead(e.currentTarget); }} className={`${card} mb-4`}><h2 className="mb-3 text-sm font-semibold">Add a prospect</h2><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-medium">Company<input required name="name" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Industry<input name="industry" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Email<input name="email" type="email" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Phone<input name="phone" className={`${field} mt-1.5`}/></label></div><button disabled={busy} className={`${button} mt-3`}>Add lead</button></form>}
     {showLog && <form onSubmit={(e) => { e.preventDefault(); void logCall(e.currentTarget); }} className={`${card} mb-4`}><h2 className="mb-3 text-sm font-semibold">Log outreach</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label className="text-xs font-medium">Client / lead<select name="clientId" className={`${field} mt-1.5`}><option value="">General outreach</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name} · {statusLabel(client.status)}</option>)}</select></label><label className="text-xs font-medium">Activity<select name="type" className={`${field} mt-1.5`}><option value="call">Call</option><option value="email">Email</option><option value="meeting">Meeting</option><option value="social">Social touch</option></select></label><label className="text-xs font-medium">Outcome<select name="outcome" className={`${field} mt-1.5`}><option value="connected">Connected</option><option value="no_answer">No answer</option><option value="voicemail">Voicemail</option><option value="qualified">Qualified</option><option value="follow_up">Follow up</option><option value="not_interested">Not interested</option></select></label><label className="text-xs font-medium">Follow-up date<input name="followUpAt" type="date" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium sm:col-span-2">Notes<textarea name="notes" rows={2} className={`${field} mt-1.5 h-auto py-2`} placeholder="Who was reached, what was learned, and what happens next?"/></label></div><button disabled={busy} className={`${button} mt-3`}>Save activity</button></form>}
     <div className="mb-4 grid gap-3 sm:grid-cols-3"><div className={card}><p className="text-xs" style={muted}>New leads</p><p className="mt-1 text-2xl font-semibold">{leads.length}</p></div><div className={card}><p className="text-xs" style={muted}>Activities logged</p><p className="mt-1 text-2xl font-semibold">{activities.length}</p></div><div className={card}><p className="text-xs" style={muted}>Follow-ups pending</p><p className="mt-1 text-2xl font-semibold">{pending.length}</p></div></div>
+    <OutreachCalendar activities={activities}/>
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"><section className={card}><div className="mb-4 flex items-center justify-between"><div><h2 className="text-sm font-semibold">Outreach activity</h2><p className="mt-1 text-xs" style={muted}>Record calls, email touches and outcomes against a lead.</p></div><select value={scope} onChange={(e) => setScope(e.target.value)} className={`${field} h-8 w-36`}><option value="all">All activity</option><option value="follow_up">Follow-ups</option></select></div>{shownActivities.length ? <div className="space-y-4">{shownActivities.map((item) => <div key={item.id} className="flex gap-3 border-b pb-4 last:border-0 last:pb-0" style={{ borderColor: "var(--line)" }}><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}><Activity size={15}/></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{item.clientName ?? "General outreach"} <span className="font-normal capitalize" style={muted}>· {item.type.replaceAll("_", " ")}</span></p><time className="text-xs" style={muted}>{timeLabel(item.contactedAt)}</time></div><p className="mt-1 text-xs" style={muted}>{item.actorName} · <Status value={item.outcome}/>{item.followUpAt && <span className="ml-2">Follow up {dateLabel(item.followUpAt)}</span>}</p>{item.notes && <p className="mt-2 text-sm leading-5">{item.notes}</p>}</div></div>)}</div> : <Empty title="No outreach logged" detail="Log the first call or prospect touch to start a useful shared record."/>}</section>
       <div className="space-y-4"><section className={card}><h2 className="text-sm font-semibold">Team call activity</h2><p className="mt-1 text-xs" style={muted}>Calls and unique prospects by teammate</p>{team.length ? <div className="mt-4 space-y-3">{team.map((person) => <div key={person.userId} className="flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold" style={{ background: "var(--bg)" }}>{person.name?.split(" ").map((x: string) => x[0]).slice(0,2).join("")}</span><span className="truncate text-xs font-medium">{person.name}</span></div><span className="shrink-0 text-xs" style={muted}>{person.calls} calls · {person.contacts} leads</span></div>)}</div> : <p className="mt-4 text-xs" style={muted}>Call activity will appear here when the team logs outreach.</p>}</section>
       <section className={card}><div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-semibold">New leads</h2><span className="text-xs" style={muted}>{leads.length}</span></div>{leads.length ? <div className="space-y-2">{leads.slice(0, 8).map((lead) => <Link key={lead.id} href={`/clients/${lead.id}`} className="block rounded-lg px-2 py-2 hover:bg-black/[.03] dark:hover:bg-white/[.04]"><span className="block text-xs font-medium">{lead.name}</span><span className="mt-1 block text-[11px]" style={muted}>{lead.industry ?? "Uncategorized"} · {lead.email ?? lead.phone ?? "No contact details"}</span></Link>)}</div> : <Empty title="No open leads" detail="Add a lead to start tracking prospect activity."/>}</section></div></div>

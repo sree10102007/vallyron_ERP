@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api-url";
 
-import { useCallback, useEffect, useState } from "react";
-import { Bell, CalendarDays, Check, ClipboardList, Package, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bell, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Package, Plus, RefreshCw } from "lucide-react";
 import { RowActions } from "@/components/row-actions";
 import { usePermission } from "@/lib/permissions";
 
@@ -279,6 +279,70 @@ function ReportDownloads({ data }: { data: Row }) {
   </>;
 }
 
+function attendanceDayKey(value: string) {
+  return String(value ?? "").slice(0, 10);
+}
+
+function AttendanceCalendar({ rows }: { rows: Row[] }) {
+  const today = new Date();
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState(() => [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-"));
+  const counts = useMemo(() => {
+    const result = new Map<string, number>();
+    for (const row of rows) {
+      const key = attendanceDayKey(row.workDate);
+      if (key) result.set(key, (result.get(key) ?? 0) + 1);
+    }
+    return result;
+  }, [rows]);
+  const days = useMemo(() => {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1);
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const start = new Date(first.getFullYear(), first.getMonth(), 1 - mondayOffset);
+    return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
+  }, [month]);
+  const selected = rows.filter((row) => attendanceDayKey(row.workDate) === selectedDay);
+  function moveMonth(delta: number) {
+    const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+    setMonth(next);
+    setSelectedDay([next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), "01"].join("-"));
+  }
+  const selectedLabel = new Date(selectedDay + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  return <section className={card + " mb-5"} aria-label="Attendance calendar">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2"><CalendarDays size={17} style={{ color: "var(--accent)" }}/><h2 className="text-sm font-semibold">Attendance calendar</h2></div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="rounded-md p-1.5 hover:bg-black/[.04] dark:hover:bg-white/[.05]" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={17}/></button>
+            <span className="min-w-28 text-center text-xs font-medium">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</span>
+            <button type="button" className="rounded-md p-1.5 hover:bg-black/[.04] dark:hover:bg-white/[.05]" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={17}/></button>
+          </div>
+        </div>
+        <div className="grid grid-cols-7 text-center text-[10px]" style={muted}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <span key={day} className="py-1">{day}</span>)}</div>
+        <div className="grid grid-cols-7 gap-1" role="group" aria-label={month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}>
+          {days.map((day) => {
+            const key = [day.getFullYear(), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0")].join("-");
+            const count = counts.get(key) ?? 0;
+            const active = key === selectedDay;
+            const inMonth = day.getMonth() === month.getMonth();
+            return <button key={key} type="button" aria-pressed={active}
+              aria-label={day.toLocaleDateString("en-IN", { dateStyle: "full" }) + ": " + count + " attendance records"}
+              onClick={() => { setSelectedDay(key); if (!inMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); }}
+              className="flex min-h-10 flex-col items-center justify-center rounded-lg text-xs transition-colors"
+              style={{ background: active ? "var(--accent-soft)" : "transparent", color: active ? "var(--accent)" : inMonth ? "var(--text)" : "var(--muted)" }}>
+              <span>{day.getDate()}</span><span className="mt-0.5 h-1.5 w-5 overflow-hidden rounded-full" style={{ background: "var(--line)" }}>{count > 0 && <span className="block h-full rounded-full" style={{ width: Math.min(100, count * 25) + "%", background: "var(--accent)" }}/>}</span>
+            </button>;
+          })}
+        </div>
+      </div>
+      <div className="rounded-xl p-3" style={{ background: "var(--bg)" }}>
+        <div className="mb-3 flex items-center justify-between gap-2"><div><p className="text-xs font-semibold">{selectedLabel}</p><p className="mt-1 text-[11px]" style={muted}>{selected.length} check-in {selected.length === 1 ? "record" : "records"}</p></div><CalendarDays size={16} style={{ color: "var(--accent)" }}/></div>
+        {selected.length ? <div className="space-y-2">{selected.slice(0, 5).map((row) => <div key={row.id} className="flex items-center justify-between gap-2 rounded-lg p-2 text-xs" style={{ background: "var(--panel)" }}><span className="truncate font-medium">{row.employeeName}</span><span className="shrink-0 capitalize" style={muted}>{human(row.status)}</span></div>)}{selected.length > 5 && <p className="px-1 text-[10px]" style={muted}>+{selected.length - 5} more records</p>}</div> : <p className="py-4 text-center text-xs" style={muted}>No attendance records for this day.</p>}
+      </div>
+    </div>
+  </section>;
+}
 export function Phase2Workspace({ module }: { module: string }) {
   const [data, setData] = useState<Row>({}); const [clients, setClients] = useState<Row[]>([]); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const canReviewLeave = usePermission("attendance", "edit");
@@ -336,6 +400,7 @@ export function Phase2Workspace({ module }: { module: string }) {
     {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
 
     {module === "attendance" && <>
+      <AttendanceCalendar rows={items}/>
       <Link href="/home" className={`${secondary} mb-4`}>Check in or out on Home</Link>
       <section className={`${card} mb-5`}><h2 className="mb-3 text-sm font-semibold">Recent attendance</h2><Rows rows={items} columns={[["person","Team member",r=>r.employeeName],["date","Date",r=>r.workDate],["in","Check in",r=>r.checkIn?new Date(r.checkIn).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):"—"],["out","Check out",r=>r.checkOut?new Date(r.checkOut).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):"—"],["status","Status",r=>human(r.status)]]}/></section>
       <Form title="Request time off" busy={busy} onSubmit={(form)=>submit("/leave-requests",form)}><label className="text-xs font-medium">Leave type<select name="leaveTypeId" required className={`${field} mt-1.5`}><option value="">Choose a type</option>{(data.types ?? []).map((t: Row)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label><Input label="From" name="startDate" type="date" required/><Input label="To" name="endDate" type="date" required/></Form>

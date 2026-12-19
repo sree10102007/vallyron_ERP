@@ -47,6 +47,7 @@ const collaboration = [
   { label: "Messages & notes", href: "/messages", icon: MessagesSquare, module: "dashboard", feature: "messages" },
   { label: "Team activity", href: "/activity", icon: Activity, module: "projects", feature: "activity" },
   { label: "People", href: "/employees", icon: Users, module: "employees", feature: "employees" },
+  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "attendance" },
 ];
 const business = [
   { label: "Clients", href: "/clients", icon: Building2, module: "clients", feature: "clients" },
@@ -60,12 +61,10 @@ const finance = [
   { label: "Profit & loss", href: "/profit-loss", icon: FileBarChart, module: "dashboard", feature: "finance" },
 ];
 const more = [
-  { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "attendance" },
   { label: "Payroll", href: "/payroll", icon: Wallet, module: "payroll", feature: "payroll" },
   { label: "Vendors & purchasing", href: "/vendors", icon: Building2, module: "vendors", feature: "purchasing" },
   { label: "Inventory & assets", href: "/inventory", icon: BriefcaseBusiness, module: "inventory", feature: "inventory" },
   { label: "Reports", href: "/reports", icon: FileBarChart, module: "reports", feature: "reports" },
-  { label: "Notifications", href: "/notifications", icon: Bell, module: "notifications", feature: "notifications" },
 ];
 
 export function AppShell({
@@ -79,6 +78,7 @@ export function AppShell({
   const queryClient = useQueryClient();
   const access = usePermissions();
   const [collapsed, setCollapsed] = useState(false);
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState(false);
   const [signOutSession, setSignOutSession] = useState<string | null>(null);
@@ -176,7 +176,7 @@ export function AppShell({
     access.roles.includes("super_admin") || access.permissions.includes(`${module}:view`);
   const featureEnabled = (key: string) => featureFlags[key] ?? true;
   const visibleGroups = [
-    { label: "Work", items: primary },
+    { label: "Track", items: primary },
     { label: "Team", items: collaboration },
     { label: "Clients", items: business },
     { label: "Finance", items: finance },
@@ -186,6 +186,9 @@ export function AppShell({
     .filter((group) => group.items.length > 0);
   const nav = [
     ...visibleGroups.flatMap((group) => group.items),
+    ...(canViewModule("notifications") && featureEnabled("notifications")
+      ? [{ label: "Notifications", href: "/notifications", icon: Bell, module: "notifications" }]
+      : []),
     ...(canViewModule("settings")
       ? [{ label: "Settings", href: "/settings", icon: Settings, module: "settings" }]
       : []),
@@ -241,39 +244,71 @@ export function AppShell({
             Workspace
           </p>
         )}
-        {visibleGroups.map((group) => (
-          <div key={group.label} className="mb-4">
-            {!collapsed && (
-              <p
-                className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.14em]"
-                style={{ color: "var(--muted)" }}
-              >
-                {group.label}
-              </p>
-            )}
-            {group.items.map(({ label, href, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                prefetch={primary.some((item) => item.href === href) ? undefined : false}
-                aria-current={path === href ? "page" : undefined}
-                title={collapsed ? label : undefined}
-                onClick={() => setMobileOpen(false)}
-                className="mb-1 flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors"
-                style={{
-                  background: path === href || path.startsWith(`${href}/`) ? "var(--accent-soft)" : "transparent",
-                  color: path === href || path.startsWith(`${href}/`) ? "var(--accent)" : "var(--muted)",
-                  fontWeight: path === href || path.startsWith(`${href}/`) ? 600 : 450,
-                }}
-              >
-                <Icon size={16} />
-                {!collapsed && (
-                  <span className="flex-1">{label}</span>
-                )}
-              </Link>
-            ))}
+        {visibleGroups.map((group) => {
+          const canCollapse = group.label === "Finance" || group.label === "More";
+          const isOpen = !closedGroups[group.label];
+          return (
+            <div key={group.label} className="mb-4">
+              {!collapsed && (canCollapse ? (
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-label={group.label + " navigation"}
+                  onClick={() => setClosedGroups((current) => ({ ...current, [group.label]: !isOpen }))}
+                  className="mb-2 flex w-full items-center justify-between px-3 text-[10px] font-semibold uppercase tracking-[.14em]"
+                  style={{ color: "var(--muted)" }}
+                >
+                  {group.label}
+                  <ChevronDown size={13} className={"transition-transform " + (isOpen ? "rotate-180" : "")} />
+                </button>
+              ) : (
+                <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.14em]" style={{ color: "var(--muted)" }}>
+                  {group.label}
+                </p>
+              ))}
+              {(!canCollapse || collapsed || isOpen) && group.items.map(({ label, href, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={primary.some((item) => item.href === href) ? undefined : false}
+                  aria-current={path === href ? "page" : undefined}
+                  title={collapsed ? label : undefined}
+                  onClick={() => setMobileOpen(false)}
+                  className="mb-1 flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors"
+                  style={{
+                    background: path === href || path.startsWith(href + "/") ? "var(--accent-soft)" : "transparent",
+                    color: path === href || path.startsWith(href + "/") ? "var(--accent)" : "var(--muted)",
+                    fontWeight: path === href || path.startsWith(href + "/") ? 600 : 450,
+                  }}
+                >
+                  <Icon size={16} />
+                  {!collapsed && <span className="flex-1">{label}</span>}
+                </Link>
+              ))}
+            </div>
+          );
+        })}
+        {canViewModule("notifications") && featureEnabled("notifications") && (
+          <div className="mb-4">
+            {!collapsed && <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.14em]" style={{ color: "var(--muted)" }}>Updates</p>}
+            <Link
+              href="/notifications"
+              prefetch={false}
+              aria-current={path === "/notifications" ? "page" : undefined}
+              title={collapsed ? "Notifications" : undefined}
+              onClick={() => setMobileOpen(false)}
+              className="mb-1 flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors"
+              style={{
+                background: path === "/notifications" ? "var(--accent-soft)" : "transparent",
+                color: path === "/notifications" ? "var(--accent)" : "var(--muted)",
+                fontWeight: path === "/notifications" ? 600 : 450,
+              }}
+            >
+              <Bell size={16} />
+              {!collapsed && <span className="flex-1">Notifications</span>}
+            </Link>
           </div>
-        ))}
+        )}
       </nav>
       <div className="space-y-1">
         {canViewModule("settings") && <Link href="/settings" aria-label="Settings" onClick={() => setMobileOpen(false)} className="flex h-9 items-center gap-3 rounded-lg px-3 text-[13px]" style={{ color: path === "/settings" ? "var(--accent)" : "var(--muted)" }}><Settings size={16}/>{!collapsed && <span>Settings</span>}</Link>}

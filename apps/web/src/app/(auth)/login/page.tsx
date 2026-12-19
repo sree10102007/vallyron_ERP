@@ -5,7 +5,7 @@ import { authClient } from "@/lib/auth-client";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
@@ -15,10 +15,24 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      const { error } = await authClient.signIn.email({ email, password });
-      if (error) {
-        setError(error.message ?? "Sign in failed");
-        return;
+      const isUserId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identifier.trim());
+      if (isUserId) {
+        const response = await fetch("/api/login/user-id", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: identifier.trim(), password }),
+        });
+        if (!response.ok) {
+          const result = (await response.json().catch(() => null)) as { message?: string; error?: { message?: string } } | null;
+          setError(result?.message ?? result?.error?.message ?? "User ID or password is incorrect.");
+          return;
+        }
+      } else {
+        const { error } = await authClient.signIn.email({ email: identifier.trim(), password });
+        if (error) {
+          setError(error.message ?? "Sign in failed");
+          return;
+        }
       }
       await fetch("/backend-api/attendance/check-in", { method: "POST", signal: AbortSignal.timeout(5000) }).catch(() => undefined);
       window.location.assign("/home");
@@ -66,14 +80,15 @@ export default function LoginPage() {
           </div>
           <p className="text-sm font-medium text-[#675cf5]">Welcome back</p>
           <h2 className="mt-2 text-3xl font-semibold tracking-tight">Sign in to your workspace</h2>
-          <p className="mt-2 text-sm text-slate-500">Use your company account to continue.</p>
-          <label className="mt-8 block text-xs font-medium">Work email</label>
+          <p className="mt-2 text-sm text-slate-500">Use your user ID or work email.</p>
+          <label className="mt-8 block text-xs font-medium">User ID or work email</label>
           <input
             required
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@company.in"
+            type="text"
+            autoComplete="username"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="User ID or you@company.in"
             className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-transparent px-3 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
           />
           <div className="mt-5 flex items-center justify-between">

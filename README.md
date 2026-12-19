@@ -1,6 +1,6 @@
-# Vallyron ERP
+# Vallyron Workspace
 
-Vallyron is a shared workspace for a small team to coordinate projects, client work, day-to-day activity, messages, and marketing follow-ups. The interface keeps current work visible without putting an organizational hierarchy in the way.
+Vallyron is a tracking-first workspace for a small team to coordinate projects, attendance, client outreach, and day-to-day work. Existing finance, leave, payroll, purchasing, inventory, reporting, and other ERP workflows remain available alongside the tracking tools.
 
 ## Workspace areas
 
@@ -43,6 +43,8 @@ For a fresh local development database, `pnpm db:seed` creates one administrator
 - **Password:** `vallyron`
 
 Set a different `SEED_ADMIN_PASSWORD` before seeding a production workspace. The local default is for development only; change it before exposing the app to a network.
+
+After the first sign-in, you can use the user ID shown in the workspace sidebar or Settings > Users with the same password. Work-email sign-in remains available for existing accounts.
 
 ## Managed platform deployment
 
@@ -208,20 +210,23 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 
 ### Product direction & navigation
 
-- [ ] Add a tracking-first workspace for projects, attendance, teams and client outreach while preserving every existing ERP feature and workflow.
+- [ ] Make project, attendance, and outreach tracking the primary workspace entry points while keeping every current finance, leave, payroll, and ERP workflow available.
 - [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
-- [ ] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
+- [x] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
 
 
 ### Product workflows
 
-- [ ] Teams and channels: let users create teams and custom channels with membership controls.
-- [ ] Employee onboarding: support invite links and user-ID sign-in without requiring email addresses.
-- [ ] Project workspaces: put each project's todos, chat, information and links together.
-- [ ] Marketing tracker: show daily outreach in a calendar with contact details, activity notes, follow-ups and progress.
-- [ ] Potential clients: track prospects, outreach history, status and progress toward becoming clients.
+- [ ] Add teams and membership controls, and add membership to custom channels. Shared custom channel creation already works.
+- [ ] Complete user-ID sign-in verification and add employee invite links that can be shared without requiring an email address.
+- [x] Project tasks and discussions are available on each project page.
+- [ ] Add editable project information and link collections to each project workspace.
+- [x] Add a month view for outreach with contact details, outcomes, notes, follow-up dates, and daily activity indicators.
+- [ ] Add company-timezone date filtering, complete activity history, and prospect-to-client funnel progress.
+- [ ] Complete prospect ownership and conversion progress; lead records, outreach history, and status already exist.
 - [ ] Progress charts: visualize project completion, attendance trends and marketing activity.
-- [ ] Attendance: add a calendar of attendance and login days, company timezone and holiday settings, editable corrections with audit history, and clear late/remote/half-day statuses.
+- [x] Add a month view of recorded attendance days.
+- [ ] Add authentication login-day history, company timezone and holidays, audited corrections, and clear late/remote/half-day statuses.
 - [x] Leave: configure leave types and allowances; prevent overlapping requests; show weekday balances; notify requesters when a request is approved or declined.
 - [ ] Payroll: add pay-run periods, payslips and payment status; validate salary record effective dates; review statutory deductions and tax treatment with an India payroll specialist before calculating them.
 - [ ] Purchasing: add purchase-order line items, tax, delivery dates, approval and receipt flows; link received items to inventory and vendor bills to expenses.

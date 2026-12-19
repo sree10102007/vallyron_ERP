@@ -28,7 +28,7 @@ const poppins = localFont({
   display: "swap",
 });
 
-export const metadata: Metadata = { title: "Vallyron ERP", description: "A clear view of your business" };
+export const metadata: Metadata = { title: "Vallyron Workspace", description: "Track projects, attendance, and client outreach" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={poppins.variable} suppressHydrationWarning>
