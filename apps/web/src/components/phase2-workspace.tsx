@@ -309,9 +309,9 @@ function AttendanceCalendar({ rows }: { rows: Row[] }) {
   }
   const selectedLabel = new Date(selectedDay + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
   return <section className={card + " mb-5"} aria-label="Attendance calendar">
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2"><CalendarDays size={17} style={{ color: "var(--accent)" }}/><h2 className="text-sm font-semibold">Attendance calendar</h2></div>
           <div className="flex items-center gap-2">
             <button type="button" className="rounded-md p-1.5 hover:bg-black/[.04] dark:hover:bg-white/[.05]" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={17}/></button>
@@ -336,7 +336,7 @@ function AttendanceCalendar({ rows }: { rows: Row[] }) {
           })}
         </div>
       </div>
-      <div className="rounded-xl p-3" style={{ background: "var(--bg)" }}>
+      <div className="min-w-0 rounded-xl p-3" style={{ background: "var(--bg)" }}>
         <div className="mb-3 flex items-center justify-between gap-2"><div><p className="text-xs font-semibold">{selectedLabel}</p><p className="mt-1 text-[11px]" style={muted}>{selected.length} check-in {selected.length === 1 ? "record" : "records"}</p></div><CalendarDays size={16} style={{ color: "var(--accent)" }}/></div>
         {selected.length ? <div className="space-y-2">{selected.slice(0, 5).map((row) => <div key={row.id} className="flex items-center justify-between gap-2 rounded-lg p-2 text-xs" style={{ background: "var(--panel)" }}><span className="truncate font-medium">{row.employeeName}</span><span className="shrink-0 capitalize" style={muted}>{human(row.status)}</span></div>)}{selected.length > 5 && <p className="px-1 text-[10px]" style={muted}>+{selected.length - 5} more records</p>}</div> : <p className="py-4 text-center text-xs" style={muted}>No attendance records for this day.</p>}
       </div>

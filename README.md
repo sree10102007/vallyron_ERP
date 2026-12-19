@@ -211,7 +211,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 ### Product direction & navigation
 
 - [ ] Make project, attendance, and outreach tracking the primary workspace entry points while keeping every current finance, leave, payroll, and ERP workflow available.
-- [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work.
+- [ ] Keep common workflows responsive on older phones and avoid unnecessary client-side work. Smoke-tested home, projects and attendance at 390 px; broader mobile coverage and older-device performance remain open.
 - [x] Make Finance and More navigation groups collapsible; keep Notifications visible outside those groups.
 
 
@@ -241,7 +241,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Configure production email delivery and verify employee invitation links end to end.
 - [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
-- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. Rule tests cover leave dates, project links, and team inputs; route-level authorization and browser flows still need coverage.
+- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. The 11 rule tests pass and a manual smoke check covered 22 workspace routes plus local attendance check-in/out; automated browser coverage and route-level authorization tests remain open.
 - [ ] Review access controls for employee, attendance, salary, client, finance and marketing records before onboarding a real team.
 
 ## Data notes
