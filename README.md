@@ -220,7 +220,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Add teams and membership controls, and add membership to custom channels. Shared custom channel creation already works.
 - [ ] Complete user-ID sign-in verification and add employee invite links that can be shared without requiring an email address.
 - [x] Project tasks and discussions are available on each project page.
-- [ ] Add editable project information; project link collections are now available on each project workspace.
+- [x] Add editable project details and link collections to each project workspace.
 - [x] Add a month view for outreach with contact details, outcomes, notes, follow-up dates, and daily activity indicators.
 - [ ] Add company-timezone date filtering, complete activity history, and prospect-to-client funnel progress.
 - [ ] Complete prospect ownership and conversion progress; lead records, outreach history, and status already exist.

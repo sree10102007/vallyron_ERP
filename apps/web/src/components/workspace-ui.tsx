@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePermission } from "@/lib/permissions";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Clock3, ExternalLink, FolderKanban, Link2, MessageSquareText, Plus, Send, Trash2, Users } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Clock3, ExternalLink, FolderKanban, Link2, MessageSquareText, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
 
 const API = API_BASE_URL;
 type Row = Record<string, any>;
@@ -356,13 +356,29 @@ export function ProjectsWorkspace() {
 }
 
 export function ProjectDetailWorkspace({ projectId }: { projectId: string }) {
-  const [project, setProject] = useState<Row | null>(null); const [people, setPeople] = useState<Row[]>([]); const [error, setError] = useState(""); const [showTask, setShowTask] = useState(false); const [busy, setBusy] = useState(false); const [showLink, setShowLink] = useState(false); const [linkBusy, setLinkBusy] = useState(false);
+  const [project, setProject] = useState<Row | null>(null); const [people, setPeople] = useState<Row[]>([]); const [error, setError] = useState(""); const [showTask, setShowTask] = useState(false); const [busy, setBusy] = useState(false); const [showEditProject, setShowEditProject] = useState(false); const [editBusy, setEditBusy] = useState(false); const [showLink, setShowLink] = useState(false); const [linkBusy, setLinkBusy] = useState(false);
   const canEditProject = usePermission("projects", "edit");
   const refresh = useCallback(async () => { const [p, d] = await Promise.all([api(`/projects/${projectId}`), api("/directory")]); setProject(p.data); setPeople(d.data); }, [projectId]);
   useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, [refresh]);
   async function addTask(form: HTMLFormElement) { const f = new FormData(form); setBusy(true); setError(""); try { await api("/tasks", { method: "POST", body: JSON.stringify({ projectId, title: f.get("title"), description: f.get("description") || undefined, assigneeId: f.get("assigneeId") || null, priority: f.get("priority"), dueDate: f.get("dueDate") || null }) }); form.reset(); setShowTask(false); await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   async function changeTask(id: string, status: string) { try { await api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); await refresh(); } catch (e) { setError((e as Error).message); } }
   async function logUpdate(form: HTMLFormElement) { const f = new FormData(form); try { await api("/activity", { method: "POST", body: JSON.stringify({ projectId, summary: f.get("summary"), body: f.get("body") || undefined, kind: f.get("kind") }) }); form.reset(); await refresh(); } catch (e) { setError((e as Error).message); } }
+  async function updateProject(form: HTMLFormElement) {
+    const values = new FormData(form);
+    setEditBusy(true); setError("");
+    try {
+      await api("/projects/" + projectId, { method: "PATCH", body: JSON.stringify({
+        name: values.get("name"), description: values.get("description") || null,
+        status: values.get("status"), priority: values.get("priority"), health: values.get("health"),
+        startDate: values.get("startDate") || null, endDate: values.get("endDate") || null,
+      }) });
+      setShowEditProject(false); await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save project details.");
+    } finally {
+      setEditBusy(false);
+    }
+  }
   async function addProjectLink(form: HTMLFormElement) {
     const values = new FormData(form);
     setLinkBusy(true); setError("");
@@ -391,8 +407,21 @@ export function ProjectDetailWorkspace({ projectId }: { projectId: string }) {
   }
   if (!project) return <div>{error ? <ErrorLine message={error}/> : <p className="py-16 text-center text-sm" style={muted}>Loading project…</p>}</div>;
   const done = project.tasks.filter((t: Row) => t.status === "done").length; const percent = project.tasks.length ? Math.round(done / project.tasks.length * 100) : 0;
-  return <div><div className="mb-4"><Link href="/projects" className="text-xs" style={{ color: "var(--muted)" }}>Projects <ArrowRight size={12} className="mx-1 inline"/> {project.name}</Link></div><Heading title={project.name} description={`${project.clientName ?? "Internal project"} · Project contact ${project.ownerName ?? "Unassigned"}`} actions={<button className={button} onClick={() => setShowTask((v) => !v)}><Plus size={15}/> Assign work</button>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
+  return <div><div className="mb-4"><Link href="/projects" className="text-xs" style={{ color: "var(--muted)" }}>Projects <ArrowRight size={12} className="mx-1 inline"/> {project.name}</Link></div><Heading title={project.name} description={`${project.clientName ?? "Internal project"} · Project contact ${project.ownerName ?? "Unassigned"}`} actions={<div className="flex flex-wrap gap-2">{canEditProject && <button className={secondaryButton} onClick={() => setShowEditProject((value) => !value)}><Pencil size={14}/> Edit details</button>}<button className={button} onClick={() => setShowTask((v) => !v)}><Plus size={15}/> Assign work</button></div>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
     <div className="mb-4 grid gap-3 sm:grid-cols-4"><div className={card}><p className="text-xs" style={muted}>Progress</p><p className="mt-1 text-2xl font-semibold">{percent}%</p><p className="mt-1 text-xs" style={muted}>{done} of {project.tasks.length} tasks complete</p></div><div className={card}><p className="text-xs" style={muted}>Status</p><div className="mt-2"><Status value={project.status}/></div></div><div className={card}><p className="text-xs" style={muted}>Health</p><div className="mt-2"><Status value={project.health}/></div></div><div className={card}><p className="text-xs" style={muted}>Target date</p><p className="mt-2 text-sm font-medium">{dateLabel(project.endDate)}</p></div></div>
+    {canEditProject && showEditProject && <form onSubmit={(event) => { event.preventDefault(); void updateProject(event.currentTarget); }} className={card + " mb-4"}>
+      <h2 className="mb-3 text-sm font-semibold">Edit project details</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium sm:col-span-2">Project name<input name="name" required minLength={2} maxLength={200} defaultValue={project.name} className={field + " mt-1.5"}/></label>
+        <label className="text-xs font-medium">Status<select name="status" defaultValue={project.status} className={field + " mt-1.5"}><option value="planned">Planned</option><option value="active">Active</option><option value="paused">Paused</option><option value="complete">Complete</option></select></label>
+        <label className="text-xs font-medium">Priority<select name="priority" defaultValue={project.priority} className={field + " mt-1.5"}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+        <label className="text-xs font-medium">Health<select name="health" defaultValue={project.health} className={field + " mt-1.5"}><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="off_track">Off track</option></select></label>
+        <label className="text-xs font-medium">Start date<input name="startDate" type="date" defaultValue={project.startDate ?? ""} className={field + " mt-1.5"}/></label>
+        <label className="text-xs font-medium">Target date<input name="endDate" type="date" defaultValue={project.endDate ?? ""} className={field + " mt-1.5"}/></label>
+        <label className="text-xs font-medium sm:col-span-2">Project brief<textarea name="description" rows={3} maxLength={5000} defaultValue={project.description ?? ""} className={field + " mt-1.5 h-auto py-2"}/></label>
+      </div>
+      <div className="mt-3 flex gap-2"><button disabled={editBusy} className={button}>{editBusy ? "Saving…" : "Save details"}</button><button type="button" className={secondaryButton} onClick={() => setShowEditProject(false)}>Cancel</button></div>
+    </form>}
     {project.description && <section className={`${card} mb-4`}><h2 className="text-sm font-semibold">Project brief</h2><p className="mt-2 whitespace-pre-wrap text-sm leading-6" style={muted}>{project.description}</p></section>}
     {canEditProject && showLink && <form onSubmit={(event) => { event.preventDefault(); void addProjectLink(event.currentTarget); }} className={card + " mb-4"}>
       <h2 className="mb-3 text-sm font-semibold">Add a project link</h2>
