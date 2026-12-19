@@ -241,7 +241,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Configure production email delivery and verify employee invitation links end to end.
 - [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
-- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. The 11 rule tests pass and a manual smoke check covered 22 workspace routes plus local attendance check-in/out; automated browser coverage and route-level authorization tests remain open.
+- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. The 13 API rule tests pass, including checkout summary validation, and a manual smoke check covered 22 workspace routes plus local attendance check-in/out; automated browser coverage and route-level authorization tests remain open.
 - [ ] Review access controls for employee, attendance, salary, client, finance and marketing records before onboarding a real team.
 
 ## Data notes

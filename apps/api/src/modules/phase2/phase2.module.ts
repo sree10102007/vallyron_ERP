@@ -4,6 +4,7 @@ import { and, desc, eq, gte, ilike, inArray, isNull, lte, ne, isNotNull, sql } f
 import { z } from "zod";
 import { db, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
+import { checkoutInputSchema } from "./attendance-rules.js";
 import { businessDaysInclusive, leaveDateRangeSchema, leaveDateSchema } from "./leave-rules.js";
 
 type UserRequest = { userId: string };
@@ -85,10 +86,7 @@ class AttendanceController {
 
   @Post("check-out") @RequirePermission("attendance", "view")
   async checkOut(@Body() body: unknown, @Req() req: UserRequest) {
-    const { summary, startedAt } = parse(z.object({
-      summary: z.string().trim().min(1, "Enter a short work summary.").max(500),
-      startedAt: z.string().datetime(),
-    }).safeParse(body));
+    const { summary, startedAt } = parse(checkoutInputSchema.safeParse(body));
     const employee = await employeeFor(req.userId);
     const row = schema.employeeAttendance;
     const now = new Date();
