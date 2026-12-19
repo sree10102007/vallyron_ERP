@@ -513,7 +513,121 @@ export function ActivityWorkspace() {
   </div>;
 }
 
-type MessageChannel = { id: string; name: string; description: string | null };
+type WorkspaceTeam = {
+  id: string;
+  name: string;
+  description: string | null;
+  isMember: boolean;
+  members: { userId: string; name: string; status: string }[];
+};
+
+export function TeamsWorkspace() {
+  const queryClient = useQueryClient();
+  const canCreate = usePermission("employees", "create");
+  const canManage = usePermission("employees", "edit");
+  const canViewDirectory = usePermission("employees", "view");
+  const [showCreate, setShowCreate] = useState(false);
+  const [editingId, setEditingId] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const teams = useQuery({
+    queryKey: ["teams"],
+    queryFn: async ({ signal }): Promise<WorkspaceTeam[]> => (await api("/teams", { signal })).data,
+  });
+  const directory = useQuery({
+    queryKey: ["team-directory"],
+    queryFn: async ({ signal }): Promise<Row[]> => (await api("/directory", { signal })).data,
+    enabled: canViewDirectory,
+  });
+
+  async function createTeam(form: HTMLFormElement) {
+    const values = new FormData(form);
+    setBusy("create"); setError("");
+    try {
+      await api("/teams", { method: "POST", body: JSON.stringify({
+        name: values.get("name"), description: values.get("description") || null,
+      }) });
+      form.reset(); setShowCreate(false);
+      await queryClient.invalidateQueries({ queryKey: ["teams"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create the team.");
+    } finally { setBusy(""); }
+  }
+
+  async function updateTeam(teamId: string, form: HTMLFormElement) {
+    const values = new FormData(form);
+    setBusy("update:" + teamId); setError("");
+    try {
+      await api("/teams/" + teamId, { method: "PATCH", body: JSON.stringify({
+        name: values.get("name"),
+        description: values.get("description") || null,
+      }) });
+      setEditingId("");
+      await queryClient.invalidateQueries({ queryKey: ["teams"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the team.");
+    } finally { setBusy(""); }
+  }
+
+  async function addMember(teamId: string, form: HTMLFormElement) {
+    const userId = String(new FormData(form).get("userId") ?? "");
+    if (!userId) return;
+    setBusy(teamId + ":add"); setError("");
+    try {
+      await api("/teams/" + teamId + "/members", { method: "POST", body: JSON.stringify({ userId }) });
+      form.reset();
+      await queryClient.invalidateQueries({ queryKey: ["teams"] });
+      await queryClient.invalidateQueries({ queryKey: ["message-channels"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the teammate.");
+    } finally { setBusy(""); }
+  }
+
+  async function removeMember(teamId: string, userId: string) {
+    setBusy(teamId + ":" + userId); setError("");
+    try {
+      await api("/teams/" + teamId + "/members/" + userId, { method: "DELETE" });
+      await queryClient.invalidateQueries({ queryKey: ["teams"] });
+      await queryClient.invalidateQueries({ queryKey: ["message-channels"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove the teammate.");
+    } finally { setBusy(""); }
+  }
+
+  return <div>
+    <Heading title="Teams" description="Group people once, then use the same membership for team channels." actions={canCreate && <button className={button} aria-expanded={showCreate} onClick={() => setShowCreate((value) => !value)}><Plus size={15}/> New team</button>}/>
+    {error && <div className="mb-4"><ErrorLine message={error}/></div>}
+    {canManage && directory.isError && <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><ErrorLine message="Teammates could not load, so membership controls are unavailable."/><button className={secondaryButton} type="button" onClick={() => void directory.refetch()}>Retry teammates</button></div>}
+    {canCreate && showCreate && <form className={card + " mb-4"} onSubmit={(event) => { event.preventDefault(); void createTeam(event.currentTarget); }}>
+      <h2 className="mb-3 text-sm font-semibold">Create a team</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium">Team name<input name="name" required minLength={2} maxLength={80} className={field + " mt-1.5"} placeholder="Design, Operations, or Sales"/></label>
+        <label className="text-xs font-medium">Purpose (optional)<input name="description" maxLength={500} className={field + " mt-1.5"} placeholder="What this team owns"/></label>
+      </div>
+      <p className="mt-3 text-xs" style={muted}>You’ll be added automatically. Add other teammates after creating the team.</p>
+      <div className="mt-3 flex gap-2"><button className={button} disabled={!!busy}>{busy === "create" ? "Creating…" : "Create team"}</button><button className={secondaryButton} type="button" disabled={!!busy} onClick={() => setShowCreate(false)}>Cancel</button></div>
+    </form>}
+    {teams.isPending ? <p role="status" className="py-10 text-center text-sm" style={muted}>Loading teams…</p>
+      : teams.isError ? <Empty title="Teams could not load" detail="Check your connection and try again." action={<button className={secondaryButton} onClick={() => void teams.refetch()}>Retry</button>}/>
+      : teams.data?.length ? <div className="grid gap-3 lg:grid-cols-2">{teams.data.map((team) => {
+        const memberIds = new Set(team.members.map((member) => member.userId));
+        const available = (directory.data ?? []).filter((person) => person.id !== undefined && !memberIds.has(person.id));
+        const editing = editingId === team.id;
+        return <section key={team.id} className={card}>
+          <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate text-base font-semibold">{team.name}</h2>{team.description && <p className="mt-1 text-xs" style={muted}>{team.description}</p>}</div><div className="flex shrink-0 items-center gap-2"><span className="rounded-full px-2.5 py-1 text-xs" style={{ color: "var(--accent)", background: "var(--accent-soft)" }}><Users size={13} className="mr-1 inline"/>{team.members.length}</span>{canManage && <button type="button" className={secondaryButton} aria-expanded={editing} onClick={() => { setError(""); setEditingId(editing ? "" : team.id); }}>Edit</button>}</div></div>
+          {editing && canManage && <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void updateTeam(team.id, event.currentTarget); }}>
+            <label className="block text-xs font-medium">Team name<input name="name" required minLength={2} maxLength={80} defaultValue={team.name} className={field + " mt-1.5"}/></label>
+            <label className="block text-xs font-medium">Purpose<input name="description" maxLength={500} defaultValue={team.description ?? ""} className={field + " mt-1.5"}/></label>
+            <div className="flex gap-2"><button className={button} disabled={!!busy}>{busy === "update:" + team.id ? "Saving…" : "Save changes"}</button><button className={secondaryButton} type="button" disabled={!!busy} onClick={() => setEditingId("")}>Cancel</button></div>
+          </form>}
+          <div className="mt-4 divide-y" style={{ borderColor: "var(--line)" }}>{team.members.map((member) => <div key={member.userId} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{member.name}</span><span className="mt-0.5 block truncate font-mono text-[10px]" style={muted}>{member.userId}</span></span>{member.status !== "active" && <Status value={member.status} />}{canManage && <button type="button" disabled={!!busy} aria-label={"Remove " + member.name + " from " + team.name} className="rounded-lg p-2 hover:bg-black/[.04] dark:hover:bg-white/[.05] disabled:opacity-50" onClick={() => void removeMember(team.id, member.userId)}><Trash2 size={14}/></button>}</div>)}</div>
+          {canManage && available.length > 0 && <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void addMember(team.id, event.currentTarget); }}><label className="sr-only" htmlFor={"team-member-" + team.id}>Add a teammate to {team.name}</label><select id={"team-member-" + team.id} name="userId" required defaultValue="" disabled={!!busy} className={field + " min-w-0 flex-1"}><option value="" disabled>Add a teammate by name</option>{available.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.id}</option>)}</select><button className={secondaryButton} disabled={!!busy}>{busy === team.id + ":add" ? "Adding…" : "Add member"}</button></form>}
+        </section>;
+      })}</div> : <Empty title="No teams yet" detail="Create a team to group coworkers and give its members a shared channel." action={canCreate ? <button className={button} onClick={() => setShowCreate(true)}><Plus size={15}/> New team</button> : undefined}/>}
+  </div>;
+}
+
+type MessageChannel = { id: string; name: string; description: string | null; teamId: string | null; teamName: string | null };
 type MessageItem = { id: string; authorName: string | null; body: string; createdAt: string };
 
 export function MessagesWorkspace() {
@@ -526,6 +640,11 @@ export function MessagesWorkspace() {
   const [sending, setSending] = useState(false);
   const [createError, setCreateError] = useState("");
   const [sendError, setSendError] = useState("");
+  const teams = useQuery({
+    queryKey: ["teams"],
+    queryFn: async ({ signal }): Promise<(Pick<WorkspaceTeam, "id" | "name" | "isMember">)[]> => (await api("/teams", { signal })).data,
+    enabled: canViewDirectory,
+  });
   const channels = useQuery({
     queryKey: ["message-channels"],
     queryFn: async ({ signal }): Promise<MessageChannel[]> => (await api("/message-channels", { signal })).data,
@@ -565,7 +684,7 @@ export function MessagesWorkspace() {
     try {
       const { data: created } = await api("/message-channels", {
         method: "POST",
-        body: JSON.stringify({ name: values.get("name"), description: values.get("description") }),
+        body: JSON.stringify({ name: values.get("name"), description: values.get("description"), teamId: values.get("teamId") || null }),
       }) as { data: MessageChannel };
       await queryClient.cancelQueries({ queryKey: ["message-channels"] });
       queryClient.setQueryData<MessageChannel[]>(["message-channels"], (existing = []) =>
@@ -627,7 +746,10 @@ export function MessagesWorkspace() {
           <label className="block text-xs font-medium">Description (optional)
             <input name="description" maxLength={200} className={`${field} mt-1`} />
           </label>
-          <p className="text-xs" style={muted}>Visible to teammates with access to Messages & notes.</p>
+          {canViewDirectory && teams.data?.some((team) => team.isMember) && <label className="block text-xs font-medium">Share with
+            <select name="teamId" defaultValue="" className={field + " mt-1"}><option value="">Everyone in the workspace</option>{teams.data.filter((team) => team.isMember).map((team) => <option key={team.id} value={team.id}>Members of {team.name}</option>)}</select>
+          </label>}
+          <p className="text-xs" style={muted}>Workspace channels stay shared. Choosing a team limits messages to its members.</p>
           {createError && <ErrorLine message={createError} />}
           <button className={button} disabled={creating}>{creating ? "Creating…" : "Create channel"}</button>
         </form>}
@@ -635,7 +757,7 @@ export function MessagesWorkspace() {
           {[{ id: "team", name: "Team" }, { id: "marketing", name: "Marketing" }, ...(channels.data ?? [])].map((item) =>
             <button type="button" key={item.id} aria-pressed={channel === item.id} onClick={() => selectChannel(item.id)}
               className={channelButton}>
-              <span aria-hidden="true" style={muted}>#</span><span className="truncate" title={item.name}>{item.name}</span>
+              <span aria-hidden="true" style={muted}>#</span><span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>{"teamName" in item && item.teamName && <span className="max-w-24 truncate rounded-full px-2 py-0.5 text-[10px]" style={{ color: "var(--accent)", background: "var(--accent-soft)" }}>{item.teamName}</span>}
             </button>)}
         </div>
         {channels.isError && <button type="button" className={`${secondaryButton} mt-2`} onClick={() => void channels.refetch()}>Retry channels</button>}
@@ -653,7 +775,7 @@ export function MessagesWorkspace() {
         <div className="mb-3 flex items-center justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
           <div className="min-w-0">
             <h2 className="break-words text-sm font-semibold">{heading}</h2>
-            <p className="mt-1 break-words text-xs" style={muted}>{direct ? "Private conversation" : custom?.description || "Workspace channel"}</p>
+            <p className="mt-1 break-words text-xs" style={muted}>{direct ? "Private conversation" : custom?.teamName ? "Shared with " + custom.teamName : custom?.description || "Workspace channel"}</p>
           </div>
           <MessageSquareText size={17} className="shrink-0" style={muted} />
         </div>

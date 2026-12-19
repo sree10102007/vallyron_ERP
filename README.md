@@ -217,7 +217,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 
 ### Product workflows
 
-- [ ] Add teams and membership controls, and add membership to custom channels. Shared custom channel creation already works.
+- [x] Add teams and membership controls; custom channels can be scoped to a team and inherit its membership. Existing workspace-wide channels remain shared.
 - [ ] Complete user-ID sign-in verification and add employee invite links that can be shared without requiring an email address.
 - [x] Project tasks and discussions are available on each project page.
 - [x] Add editable project details and link collections to each project workspace.
@@ -241,7 +241,7 @@ These are follow-up production and workflow tasks. Completed items are checked; 
 - [ ] Configure production email delivery and verify employee invitation links end to end.
 - [ ] Configure production PostgreSQL, Redis, SMTP, a persistent worker, shared durable file storage, and tested backups/restores. See the managed platform deployment guide above.
 - [ ] Replace the local development administrator password and rotate all deployment secrets before exposing the app.
-- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. `pnpm test` currently covers leave date and balance rules.
+- [ ] Expand automated API and browser tests to cover authorization, CRUD workflows, empty states and failure recovery. Rule tests cover leave dates, project links, and team inputs; route-level authorization and browser flows still need coverage.
 - [ ] Review access controls for employee, attendance, salary, client, finance and marketing records before onboarding a real team.
 
 ## Data notes

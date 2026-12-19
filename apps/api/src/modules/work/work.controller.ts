@@ -414,10 +414,22 @@ export class WorkController {
 
   @Get("message-channels")
   @RequirePermission("dashboard", "view")
-  async messageChannels() {
+  async messageChannels(@Req() req: UserRequest) {
+    const teamIds = db.select({ teamId: schema.teamMembers.teamId }).from(schema.teamMembers)
+      .where(eq(schema.teamMembers.userId, req.userId));
     const data = await db.select({
-      id: schema.messageChannels.id, name: schema.messageChannels.name, description: schema.messageChannels.description,
-    }).from(schema.messageChannels).orderBy(schema.messageChannels.nameKey);
+      id: schema.messageChannels.id,
+      name: schema.messageChannels.name,
+      description: schema.messageChannels.description,
+      teamId: schema.messageChannels.teamId,
+      teamName: schema.teams.name,
+    }).from(schema.messageChannels)
+      .leftJoin(schema.teams, eq(schema.messageChannels.teamId, schema.teams.id))
+      .where(or(
+        isNull(schema.messageChannels.teamId),
+        and(isNull(schema.teams.deletedAt), inArray(schema.messageChannels.teamId, teamIds)),
+      ))
+      .orderBy(schema.messageChannels.nameKey);
     return { data };
   }
 
@@ -427,25 +439,56 @@ export class WorkController {
     const input = read(z.object({
       name: z.string().trim().min(1).max(60).transform((name) => name.replace(/\s+/g, " ")),
       description: z.string().trim().max(200).optional(),
+      teamId: z.string().uuid().optional().nullable(),
     }).safeParse(body));
+    let teamName: string | null = null;
+    if (input.teamId) {
+      const [membership] = await db.select({
+        teamId: schema.teamMembers.teamId,
+        teamName: schema.teams.name,
+      }).from(schema.teamMembers)
+        .innerJoin(schema.teams, eq(schema.teamMembers.teamId, schema.teams.id))
+        .where(and(
+          eq(schema.teamMembers.teamId, input.teamId),
+          eq(schema.teamMembers.userId, req.userId),
+          isNull(schema.teams.deletedAt),
+        )).limit(1);
+      if (!membership) throw new ForbiddenException("Join an active team before creating its channel.");
+      teamName = membership.teamName;
+    }
     const nameKey = input.name.toLowerCase();
     if (["team", "marketing", "direct", "direct notes"].includes(nameKey))
       throw new BadRequestException("Choose a name different from the built-in channels.");
     const [channel] = await db.insert(schema.messageChannels)
-      .values({ ...input, description: input.description || null, nameKey, createdBy: req.userId })
+      .values({ ...input, description: input.description || null, teamId: input.teamId || null, nameKey, createdBy: req.userId })
       .onConflictDoNothing({ target: schema.messageChannels.nameKey })
-      .returning({ id: schema.messageChannels.id, name: schema.messageChannels.name, description: schema.messageChannels.description });
+      .returning({
+        id: schema.messageChannels.id,
+        name: schema.messageChannels.name,
+        description: schema.messageChannels.description,
+        teamId: schema.messageChannels.teamId,
+      });
     if (!channel) throw new BadRequestException("A channel with this name already exists.");
-    return { data: channel };
+    return { data: { ...channel, teamName } };
   }
 
   private async ensureMessageChannel(channelId: string, userId: string) {
     const access = await getUserAccess(userId);
     if (!access.some((row) => row.role === "super_admin" || (row.module === "dashboard" && row.action === "view")))
       throw new ForbiddenException("You do not have access to workspace channels.");
-    const [channel] = await db.select({ id: schema.messageChannels.id }).from(schema.messageChannels)
+    const [channel] = await db.select({
+      id: schema.messageChannels.id,
+      teamId: schema.messageChannels.teamId,
+      teamDeletedAt: schema.teams.deletedAt,
+    }).from(schema.messageChannels)
+      .leftJoin(schema.teams, eq(schema.messageChannels.teamId, schema.teams.id))
       .where(eq(schema.messageChannels.id, channelId));
-    if (!channel) throw new NotFoundException("Channel not found.");
+    if (!channel || (channel.teamId && channel.teamDeletedAt)) throw new NotFoundException("Channel not found.");
+    if (channel.teamId) {
+      const [membership] = await db.select({ teamId: schema.teamMembers.teamId }).from(schema.teamMembers)
+        .where(and(eq(schema.teamMembers.teamId, channel.teamId), eq(schema.teamMembers.userId, userId))).limit(1);
+      if (!membership) throw new ForbiddenException("This channel is available to its team members only.");
+    }
   }
 
   @Get("messages")

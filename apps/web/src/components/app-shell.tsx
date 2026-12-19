@@ -47,6 +47,7 @@ const collaboration = [
   { label: "Messages & notes", href: "/messages", icon: MessagesSquare, module: "dashboard", feature: "messages" },
   { label: "Team activity", href: "/activity", icon: Activity, module: "projects", feature: "activity" },
   { label: "People", href: "/employees", icon: Users, module: "employees", feature: "employees" },
+  { label: "Teams", href: "/teams", icon: Users, module: "employees", feature: "teams" },
   { label: "Attendance & leave", href: "/attendance", icon: CalendarDays, module: "attendance", feature: "attendance" },
 ];
 const business = [

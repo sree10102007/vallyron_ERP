@@ -8,6 +8,7 @@ The app should work on small screens and low-powered devices by keeping the firs
 
 ## Canonical identity and records
 
+- Teams group active teammates by membership. Team-scoped message channels inherit that roster; workspace channels remain visible to users with Messages access. Channel discovery, reads, and sends all check current membership, and inactive teams do not expose scoped channels.
 - `users.id` is the immutable internal user ID and the foreign key for authorship, permissions, assignments, audit records, and notifications. Show that ID in teammate and account UI instead of using email as the person’s identifier.
 - Keep email as a private contact field for sign-in, invitations, password recovery, and messages the user explicitly sends. Never use email as a database relationship key.
 - `employees.employee_code` identifies an employment record; it is distinct from the account’s `users.id`. Link the records through `employees.user_id`.

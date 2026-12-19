@@ -645,8 +645,34 @@ export const workUpdates = pgTable(
   },
   (t) => [index("work_updates_author_idx").on(t.authorId, t.createdAt), index("work_updates_project_idx").on(t.projectId, t.createdAt)],
 );
+export const teams = pgTable(
+  "teams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: varchar("name", { length: 80 }).notNull(),
+    nameKey: varchar("name_key", { length: 100 }).notNull(),
+    description: varchar("description", { length: 500 }),
+    ...timestamps,
+    ...softDelete,
+  },
+  (t) => [uniqueIndex("teams_name_key_uq").on(t.nameKey)],
+);
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teamId, t.userId] }),
+    index("team_members_user_idx").on(t.userId, t.teamId),
+  ],
+);
 export const messageChannels = pgTable("message_channels", {
   id: uuid("id").defaultRandom().primaryKey(),
+  teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
   name: varchar("name", { length: 60 }).notNull(),
   nameKey: varchar("name_key", { length: 120 }).notNull(),
   description: varchar("description", { length: 200 }),

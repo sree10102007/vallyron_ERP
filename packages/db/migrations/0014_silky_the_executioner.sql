@@ -1,0 +1,2 @@
+ALTER TABLE "message_channels" ADD COLUMN "team_id" uuid;--> statement-breakpoint
+ALTER TABLE "message_channels" ADD CONSTRAINT "message_channels_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE set null ON UPDATE no action;
