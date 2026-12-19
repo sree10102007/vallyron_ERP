@@ -505,6 +505,22 @@ export const projects = pgTable("projects", {
   ...timestamps,
   ...softDelete,
 });
+export const projectLinks = pgTable(
+  "project_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 120 }).notNull(),
+    url: text("url").notNull(),
+    description: varchar("description", { length: 500 }),
+    ...timestamps,
+    ...softDelete,
+  },
+  (t) => [
+    index("project_links_project_idx").on(t.projectId),
+    uniqueIndex("project_links_active_project_url_uq").on(t.projectId, t.url).where(sql`${t.deletedAt} is null`),
+  ],
+);
 export const tasks = pgTable("tasks", {
   ...timestamps,
   id: uuid("id").defaultRandom().primaryKey(),

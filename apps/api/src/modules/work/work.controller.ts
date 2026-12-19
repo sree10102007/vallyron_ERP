@@ -1,8 +1,23 @@
-import { BadRequestException, ForbiddenException, NotFoundException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import { and, count, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, getUserAccess, schema } from "@vallyron/db";
 import { RequirePermission } from "../../common/access.guard.js";
+import { projectLinkInput } from "./project-link-rules.js";
 
 type UserRequest = { userId: string };
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable();
@@ -105,7 +120,70 @@ export class WorkController {
       authorId: schema.workUpdates.authorId, authorName: schema.users.name,
     }).from(schema.workUpdates).leftJoin(schema.users, eq(schema.workUpdates.authorId, schema.users.id))
       .where(eq(schema.workUpdates.projectId, id)).orderBy(desc(schema.workUpdates.createdAt)).limit(30);
-    return { data: { ...project, tasks, updates } };
+    const links = await db.select({
+      id: schema.projectLinks.id, title: schema.projectLinks.title, url: schema.projectLinks.url,
+      description: schema.projectLinks.description, createdAt: schema.projectLinks.createdAt,
+      createdBy: schema.projectLinks.createdBy, createdByName: schema.users.name,
+    }).from(schema.projectLinks).leftJoin(schema.users, eq(schema.projectLinks.createdBy, schema.users.id))
+      .where(and(eq(schema.projectLinks.projectId, id), isNull(schema.projectLinks.deletedAt)))
+      .orderBy(desc(schema.projectLinks.createdAt)).limit(50);
+    return { data: { ...project, tasks, updates, links } };
+  }
+
+  @Post("projects/:id/links")
+  @RequirePermission("projects", "edit")
+  async createProjectLink(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: UserRequest) {
+    const input = read(projectLinkInput.safeParse(body));
+    const [project] = await db.select({ id: schema.projects.id, name: schema.projects.name })
+      .from(schema.projects).where(and(eq(schema.projects.id, id), isNull(schema.projects.deletedAt))).limit(1);
+    if (!project) throw new NotFoundException("Project not found.");
+    const [link] = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(schema.projectLinks).values({
+        ...input, projectId: id, createdBy: req.userId,
+      }).onConflictDoNothing().returning();
+      if (!created) throw new BadRequestException("This link already exists on the project.");
+      await tx.insert(schema.auditLogs).values({
+        actorId: req.userId, module: "projects", action: "create", recordId: created.id,
+        summary: "Added project link: " + created.title, after: created,
+      });
+      return [created];
+    });
+    return { data: link };
+  }
+
+  @Delete("projects/:id/links/:linkId")
+  @RequirePermission("projects", "edit")
+  async removeProjectLink(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("linkId", ParseUUIDPipe) linkId: string,
+    @Req() req: UserRequest,
+  ) {
+    const link = await db.transaction(async (tx) => {
+      const [deleted] = await tx
+        .update(schema.projectLinks)
+        .set({ deletedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.projectLinks.id, linkId),
+            eq(schema.projectLinks.projectId, id),
+            isNull(schema.projectLinks.deletedAt),
+          ),
+        )
+        .returning();
+      if (!deleted) throw new NotFoundException("Project link not found.");
+
+      await tx.insert(schema.auditLogs).values({
+        actorId: req.userId,
+        module: "projects",
+        action: "delete",
+        recordId: deleted.id,
+        summary: "Removed project link: " + deleted.title,
+        before: deleted,
+      });
+      return deleted;
+    });
+
+    return { data: { success: true, id: link.id } };
   }
 
   @Post("projects")

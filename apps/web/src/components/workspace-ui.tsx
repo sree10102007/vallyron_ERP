@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePermission } from "@/lib/permissions";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Clock3, FolderKanban, MessageSquareText, Plus, Send, Users } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Clock3, ExternalLink, FolderKanban, Link2, MessageSquareText, Plus, Send, Trash2, Users } from "lucide-react";
 
 const API = API_BASE_URL;
 type Row = Record<string, any>;
@@ -356,17 +356,61 @@ export function ProjectsWorkspace() {
 }
 
 export function ProjectDetailWorkspace({ projectId }: { projectId: string }) {
-  const [project, setProject] = useState<Row | null>(null); const [people, setPeople] = useState<Row[]>([]); const [error, setError] = useState(""); const [showTask, setShowTask] = useState(false); const [busy, setBusy] = useState(false);
+  const [project, setProject] = useState<Row | null>(null); const [people, setPeople] = useState<Row[]>([]); const [error, setError] = useState(""); const [showTask, setShowTask] = useState(false); const [busy, setBusy] = useState(false); const [showLink, setShowLink] = useState(false); const [linkBusy, setLinkBusy] = useState(false);
+  const canEditProject = usePermission("projects", "edit");
   const refresh = useCallback(async () => { const [p, d] = await Promise.all([api(`/projects/${projectId}`), api("/directory")]); setProject(p.data); setPeople(d.data); }, [projectId]);
   useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, [refresh]);
   async function addTask(form: HTMLFormElement) { const f = new FormData(form); setBusy(true); setError(""); try { await api("/tasks", { method: "POST", body: JSON.stringify({ projectId, title: f.get("title"), description: f.get("description") || undefined, assigneeId: f.get("assigneeId") || null, priority: f.get("priority"), dueDate: f.get("dueDate") || null }) }); form.reset(); setShowTask(false); await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   async function changeTask(id: string, status: string) { try { await api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); await refresh(); } catch (e) { setError((e as Error).message); } }
   async function logUpdate(form: HTMLFormElement) { const f = new FormData(form); try { await api("/activity", { method: "POST", body: JSON.stringify({ projectId, summary: f.get("summary"), body: f.get("body") || undefined, kind: f.get("kind") }) }); form.reset(); await refresh(); } catch (e) { setError((e as Error).message); } }
+  async function addProjectLink(form: HTMLFormElement) {
+    const values = new FormData(form);
+    setLinkBusy(true); setError("");
+    try {
+      await api("/projects/" + projectId + "/links", { method: "POST", body: JSON.stringify({
+        title: values.get("title"), url: values.get("url"), description: values.get("description") || null,
+      }) });
+      form.reset(); setShowLink(false); await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the project link.");
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+  async function removeProjectLink(linkId: string, title: string) {
+    if (!window.confirm("Remove “" + title + "” from this project?")) return;
+    setLinkBusy(true); setError("");
+    try {
+      await api("/projects/" + projectId + "/links/" + linkId, { method: "DELETE" });
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove the project link.");
+    } finally {
+      setLinkBusy(false);
+    }
+  }
   if (!project) return <div>{error ? <ErrorLine message={error}/> : <p className="py-16 text-center text-sm" style={muted}>Loading project…</p>}</div>;
   const done = project.tasks.filter((t: Row) => t.status === "done").length; const percent = project.tasks.length ? Math.round(done / project.tasks.length * 100) : 0;
   return <div><div className="mb-4"><Link href="/projects" className="text-xs" style={{ color: "var(--muted)" }}>Projects <ArrowRight size={12} className="mx-1 inline"/> {project.name}</Link></div><Heading title={project.name} description={`${project.clientName ?? "Internal project"} · Project contact ${project.ownerName ?? "Unassigned"}`} actions={<button className={button} onClick={() => setShowTask((v) => !v)}><Plus size={15}/> Assign work</button>}/>{error && <div className="mb-4"><ErrorLine message={error}/></div>}
     <div className="mb-4 grid gap-3 sm:grid-cols-4"><div className={card}><p className="text-xs" style={muted}>Progress</p><p className="mt-1 text-2xl font-semibold">{percent}%</p><p className="mt-1 text-xs" style={muted}>{done} of {project.tasks.length} tasks complete</p></div><div className={card}><p className="text-xs" style={muted}>Status</p><div className="mt-2"><Status value={project.status}/></div></div><div className={card}><p className="text-xs" style={muted}>Health</p><div className="mt-2"><Status value={project.health}/></div></div><div className={card}><p className="text-xs" style={muted}>Target date</p><p className="mt-2 text-sm font-medium">{dateLabel(project.endDate)}</p></div></div>
     {project.description && <section className={`${card} mb-4`}><h2 className="text-sm font-semibold">Project brief</h2><p className="mt-2 whitespace-pre-wrap text-sm leading-6" style={muted}>{project.description}</p></section>}
+    {canEditProject && showLink && <form onSubmit={(event) => { event.preventDefault(); void addProjectLink(event.currentTarget); }} className={card + " mb-4"}>
+      <h2 className="mb-3 text-sm font-semibold">Add a project link</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium">Name<input name="title" required minLength={2} maxLength={120} className={field + " mt-1.5"} placeholder="Design file, brief, or shared folder"/></label>
+        <label className="text-xs font-medium">Web address<input name="url" type="url" required maxLength={2048} className={field + " mt-1.5"} placeholder="https://…"/></label>
+        <label className="text-xs font-medium sm:col-span-2">What is it for?<input name="description" maxLength={500} className={field + " mt-1.5"} placeholder="Optional context for teammates"/></label>
+      </div>
+      <div className="mt-3 flex gap-2"><button disabled={linkBusy} className={button}>{linkBusy ? "Saving…" : "Save link"}</button><button type="button" className={secondaryButton} onClick={() => setShowLink(false)}>Cancel</button></div>
+    </form>}
+    <section className={card + " mb-4"} aria-label="Project links">
+      <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold">Project links</h2><p className="mt-1 text-xs" style={muted}>Reference documents, designs, and shared resources</p></div>{canEditProject && <button className={secondaryButton} onClick={() => setShowLink(true)}><Link2 size={14}/> Add link</button>}</div>
+      {project.links?.length ? <div className="space-y-2">{project.links.map((item: Row) => <div key={item.id} className="flex items-start gap-3 rounded-xl p-3" style={{ background: "var(--bg)" }}>
+        <span className="mt-0.5 rounded-lg p-2" style={{ color: "var(--accent)", background: "var(--accent-soft)" }}><ExternalLink size={15}/></span>
+        <div className="min-w-0 flex-1"><a href={item.url} target="_blank" rel="noreferrer" className="break-words text-sm font-medium hover:underline" style={{ color: "var(--accent)" }}>{item.title}</a>{item.description && <p className="mt-1 text-xs leading-5" style={muted}>{item.description}</p>}<p className="mt-1 truncate text-[10px]" style={muted}>{item.createdByName ? "Added by " + item.createdByName : "Shared project link"}</p></div>
+        {canEditProject && <button type="button" disabled={linkBusy} aria-label={"Remove link " + item.title} title="Remove link" className="rounded-lg p-2 hover:bg-black/[.04] dark:hover:bg-white/[.05]" onClick={() => void removeProjectLink(item.id, item.title)}><Trash2 size={15}/></button>}
+      </div>)}</div> : <Empty title="No project links yet" detail="Keep the brief, designs, and shared resources one click away." action={canEditProject ? <button className={secondaryButton} onClick={() => setShowLink(true)}><Link2 size={14}/> Add the first link</button> : undefined}/>}
+    </section>
     {project.clientId && <section className={`${card} mb-4`}><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-semibold">Client record</h2><p className="mt-1 text-xs" style={muted}>Shared context connected to this project</p></div><Link href={`/clients/${project.clientId}`} className="text-xs font-medium" style={{ color: "var(--accent)" }}>Open client record <ArrowRight size={13} className="ml-1 inline"/></Link></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-[10px] uppercase tracking-wide" style={muted}>Client</p><p className="mt-1 text-sm font-medium">{project.clientName}</p></div><div><p className="text-[10px] uppercase tracking-wide" style={muted}>Industry / status</p><p className="mt-1 text-sm">{project.clientIndustry ?? "—"} · {statusLabel(project.clientStatus)}</p></div><div><p className="text-[10px] uppercase tracking-wide" style={muted}>Email</p><p className="mt-1 break-all text-sm">{project.clientEmail || "No email on file"}</p></div><div><p className="text-[10px] uppercase tracking-wide" style={muted}>Phone</p><p className="mt-1 text-sm">{project.clientPhone || "No phone on file"}</p></div></div></section>}
     {showTask && <form onSubmit={(e) => { e.preventDefault(); void addTask(e.currentTarget); }} className={`${card} mb-4`}><h2 className="mb-4 text-sm font-semibold">Assign a task</h2><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-medium">Task<input required name="title" className={`${field} mt-1.5`} placeholder="What needs to happen?"/></label><label className="text-xs font-medium">Assign to<select name="assigneeId" className={`${field} mt-1.5`}><option value="">Unassigned</option>{people.filter((p) => p.employeeId).map((p) => <option key={p.id} value={p.employeeId}>{p.name}{p.department ? ` · ${p.department}` : ""}</option>)}</select></label><label className="text-xs font-medium">Due date<input name="dueDate" type="date" className={`${field} mt-1.5`}/></label><label className="text-xs font-medium">Priority<select name="priority" className={`${field} mt-1.5`}><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option></select></label><label className="text-xs font-medium sm:col-span-2">Context<textarea name="description" rows={2} className={`${field} mt-1.5 h-auto py-2`}/></label></div><div className="mt-3 flex gap-2"><button disabled={busy} className={button}>Assign task</button><button type="button" className={secondaryButton} onClick={() => setShowTask(false)}>Cancel</button></div></form>}
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]"><section className={card}><div className="mb-4 flex items-center justify-between"><div><h2 className="text-sm font-semibold">Team assignments</h2><p className="mt-1 text-xs" style={muted}>Owners, next actions and delivery state</p></div><span className="text-xs" style={muted}>{project.tasks.length} tasks</span></div>{project.tasks.length ? <div className="divide-y" style={{ borderColor: "var(--line)" }}>{project.tasks.map((task: Row) => <div key={task.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0"><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{task.title}</span><span className="mt-1 block text-xs" style={muted}>{task.assigneeName ?? "Unassigned"} · Due {dateLabel(task.dueDate)}</span></span><Status value={task.priority}/><select aria-label={`Status for ${task.title}`} value={task.status} onChange={(e) => void changeTask(task.id, e.target.value)} className="h-8 rounded-lg border bg-transparent px-2 text-xs"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="done">Done</option></select></div>)}</div> : <Empty title="No assignments yet" detail="Add the first action and assign a clear owner." action={<button className={button} onClick={() => setShowTask(true)}><Plus size={14}/> Assign work</button>}/>}</section>
